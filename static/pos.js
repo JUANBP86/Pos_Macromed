@@ -104,6 +104,76 @@ function abrirBackoffice() {
     window.location.href = "/admin";
 }
 
+async function enviarComandoCaja(permitirSeleccion = false) {
+    if (!navigator.usb) {
+        throw new Error("Este navegador no permite abrir la caja por USB. Use Chrome o Edge.");
+    }
+
+    let impresora = (await navigator.usb.getDevices()).find(d =>
+        d.configuration?.interfaces?.some(i =>
+            i.alternates?.some(a => a.interfaceClass === 7)
+        )
+    );
+
+    if (!impresora && permitirSeleccion) {
+        impresora = await navigator.usb.requestDevice({
+            filters: [{ classCode: 7 }],
+        });
+    }
+    if (!impresora) {
+        throw new Error("Primero configure la impresora USB con el botón Abrir caja");
+    }
+
+    if (!impresora.opened) {
+        await impresora.open();
+    }
+    if (!impresora.configuration) {
+        await impresora.selectConfiguration(1);
+    }
+
+    let endpoint = null;
+    let interfaceNumber = null;
+    for (const iface of impresora.configuration.interfaces) {
+        for (const alternate of iface.alternates) {
+            if (alternate.interfaceClass === 7) {
+                const salida = alternate.endpoints.find(e =>
+                    e.direction === "out" && e.type === "bulk"
+                );
+                if (salida) {
+                    endpoint = salida.endpointNumber;
+                    interfaceNumber = iface.interfaceNumber;
+                    break;
+                }
+            }
+        }
+        if (endpoint !== null) break;
+    }
+    if (endpoint === null || interfaceNumber === null) {
+        throw new Error("No se encontró una salida USB compatible");
+    }
+
+    await impresora.claimInterface(interfaceNumber);
+    try {
+        const comando = new Uint8Array([0x1b, 0x70, 0x00, 0x19, 0xfa]);
+        const resultado = await impresora.transferOut(endpoint, comando);
+        if (resultado.status !== "ok") {
+            throw new Error("La impresora rechazó la orden");
+        }
+    } finally {
+        await impresora.releaseInterface(interfaceNumber);
+    }
+}
+
+async function abrirCaja() {
+    try {
+        await enviarComandoCaja(true);
+        toast("Orden enviada para abrir la caja", "success");
+    } catch (e) {
+        if (e.name === "NotFoundError") return;
+        toast(e.message || "No fue posible abrir la caja", "error");
+    }
+}
+
 // ── Catálogo de productos ─────────────────────────────────────
 let _catalogoCompleto = [];
 
@@ -554,6 +624,17 @@ async function cobrar() {
         if (r.status === 401) { logout(); return; }
         const data = await r.json();
         if (!r.ok) throw new Error(data.error || "Error al registrar venta");
+
+        const efectivoRecibido = tipoPago === "credito"
+            ? parseFloat(document.getElementById("abonoInicial").value || 0)
+            : montoRec;
+        if (metodoPago === "efectivo" && efectivoRecibido > 0) {
+            try {
+                await enviarComandoCaja();
+            } catch (e) {
+                toast(`Venta registrada, pero no se pudo abrir la caja: ${e.message}`, "error");
+            }
+        }
 
         await mostrarTicket(data.venta_id, data.cambio);
 
