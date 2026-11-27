@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>POS — Bonita Tienda de Ropa</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  /* ── Variables de color (tema claro) ───────────────────────── */
+  :root {
+    --bg:       #f4f6fb;
+    --surface:  #ffffff;
+    --elevated: #f8fafc;
+    --border:   #e2e8f0;
+    --accent:   #4f46e5;
+    --success:  #15803d;
+    --warning:  #d97706;
+    --danger:   #dc2626;
+    --text:     #1e293b;
+    --muted:    #64748b;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+               font-family: ui-sans-serif, system-ui, sans-serif; }
+
+  /* ── Scrollbar ──────────────────────────────────────────────── */
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+  /* ── Util ───────────────────────────────────────────────────── */
+  .hidden { display: none !important; }
+
+  /* ── Input base ─────────────────────────────────────────────── */
+  .inp {
+    width: 100%; background: var(--elevated); border: 1px solid var(--border);
+    color: var(--text); border-radius: 8px; padding: 9px 12px;
+    font-size: 0.875rem; outline: none; transition: border-color .15s;
+  }
+  .inp:focus { border-color: var(--accent); }
+  .inp::placeholder { color: var(--muted); }
+
+  /* ── Botón primario ─────────────────────────────────────────── */
+  .btn-primary {
+    background: var(--accent); border: none; color: #fff;
+    border-radius: 8px; padding: 10px 16px; font-weight: 700;
+    cursor: pointer; transition: filter .15s; width: 100%;
+    font-size: 0.9rem;
+  }
+  .btn-primary:hover   { filter: brightness(1.1); }
+  .btn-primary:disabled { opacity: .4; cursor: not-allowed; filter: none; }
+
+  /* ── LOGIN ──────────────────────────────────────────────────── */
+  #loginScreen {
+    height: 100vh; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at 50% 35%,rgba(79,70,229,.08) 0%,transparent 65%), var(--bg);
+  }
+  .login-box {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 40px 36px; width: 360px;
+    box-shadow: 0 12px 40px rgba(15,23,42,.12);
+  }
+
+  /* ── POS LAYOUT ─────────────────────────────────────────────── */
+  #posScreen { height: 100vh; }
+  .pos-layout {
+    display: grid;
+    grid-template-columns: 1fr 370px;
+    grid-template-rows: 52px 1fr;
+    height: 100vh;
+  }
+
+  /* ── Topbar ─────────────────────────────────────────────────── */
+  .topbar {
+    grid-column: 1 / -1;
+    background: var(--surface); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; padding: 0 14px; gap: 10px;
+  }
+  .topbar-logo {
+    display: flex; align-items: center; gap: 8px;
+    font-weight: 800; font-size: .95rem; white-space: nowrap;
+  }
+  .logo-icon {
+    width: 32px; height: 32px; border-radius: 8px; flex-shrink: 0;
+    background: linear-gradient(135deg,var(--accent),#818cf8);
+    display: flex; align-items: center; justify-content: center; color: #fff; font-size: .85rem;
+  }
+  .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .tbtn {
+    background: var(--elevated); border: 1px solid var(--border);
+    color: var(--muted); border-radius: 6px; padding: 5px 10px;
+    font-size: .78rem; font-weight: 600; cursor: pointer;
+    display: flex; align-items: center; gap: 5px; transition: all .15s; white-space: nowrap;
+  }
+  .tbtn:hover { background: #eef2ff; color: var(--text); }
+  .tbtn.danger:hover { color: var(--danger); border-color: rgba(239,68,68,.5); }
+  .user-badge {
+    background: rgba(79,70,229,.08); border: 1px solid rgba(79,70,229,.2);
+    color: #4338ca; border-radius: 6px; padding: 4px 10px;
+    font-size: .75rem; font-weight: 700; display: flex; align-items: center; gap: 5px;
+  }
+
+  /* ── Scanner input oculto ───────────────────────────────────── */
+  #scannerInput {
+    position: fixed; top: -100px; left: 0; opacity: 0;
+    width: 1px; height: 1px; border: none; outline: none;
+  }
+
+  /* ── Panel productos ────────────────────────────────────────── */
+  .productos-panel {
+    background: var(--bg); overflow-y: auto; padding: 10px 12px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+
+  /* Barra de búsqueda + tipo de venta */
+  .search-bar {
+    display: flex; gap: 8px; align-items: center;
+  }
+  .search-bar input {
+    flex: 1;
+  }
+
+  /* Selector tipo de venta */
+  .tipoventa-wrap {
+    display: flex; background: var(--elevated);
+    border: 1px solid var(--border); border-radius: 8px; padding: 3px; gap: 3px; flex-shrink: 0;
+  }
+  .tipoventa-btn {
+    border: none; border-radius: 6px; padding: 5px 12px; font-size: .75rem;
+    font-weight: 700; cursor: pointer; transition: all .15s; color: var(--muted);
+    background: transparent; white-space: nowrap;
+  }
+  .tipoventa-btn.active {
+    color: #fff;
+  }
+  .tipoventa-btn.detal.active   { background: var(--accent); }
+  .tipoventa-btn.mayoreo.active { background: var(--warning); color: #422006; }
+
+  /* Categorías */
+  .cats { display: flex; gap: 6px; flex-wrap: wrap; }
+  .cat-btn {
+    background: var(--elevated); border: 1px solid var(--border);
+    color: var(--muted); border-radius: 20px; padding: 4px 12px;
+    font-size: .72rem; font-weight: 600; cursor: pointer; transition: all .15s;
+  }
+  .cat-btn:hover, .cat-btn.active {
+    background: rgba(79,70,229,.08); border-color: rgba(79,70,229,.3); color: #4338ca;
+  }
+
+  /* Grid productos */
+  .productos-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(138px, 1fr));
+    gap: 8px;
+  }
+  .prod-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px; cursor: pointer;
+    transition: all .15s; user-select: none;
+  }
+  .prod-card:hover { border-color: var(--accent); background: rgba(79,70,229,.04); transform: translateY(-1px); }
+  .prod-card:active { transform: scale(.97); }
+  .prod-card.sin-stock { opacity: .35; cursor: not-allowed; pointer-events: none; }
+  .prod-cat    { font-size: .62rem; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 2px; }
+  .prod-nombre { font-weight: 700; font-size: .8rem; margin-bottom: 4px; line-height: 1.3; }
+  .prod-talla  { font-size: .68rem; color: var(--muted); margin-bottom: 4px; }
+  .prod-precios { display: flex; flex-direction: column; gap: 2px; }
+  .prod-precio-detal   { font-size: .9rem; font-weight: 800; color: var(--success); }
+  .prod-precio-may     { font-size: .72rem; color: var(--warning); font-weight: 600; }
+  .prod-stock  { font-size: .65rem; color: var(--muted); margin-top: 4px; }
+
+  /* ── Panel carrito ──────────────────────────────────────────── */
+  .carrito-panel {
+    background: var(--surface); border-left: 1px solid var(--border);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .carrito-header {
+    padding: 12px 14px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    font-weight: 700; font-size: .9rem; flex-shrink: 0;
+  }
+  #carritoBadge {
+    background: var(--accent); color: #fff;
+    border-radius: 10px; padding: 1px 8px; font-size: .7rem;
+  }
+
+  .carrito-items { flex: 1; overflow-y: auto; padding: 8px; }
+  .carrito-empty {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    color: var(--muted); gap: 8px; padding: 20px; font-size: .85rem;
+  }
+
+  /* Ítem del carrito */
+  .carrito-item {
+    background: var(--elevated); border: 1px solid var(--border);
+    border-radius: 8px; padding: 9px; margin-bottom: 6px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .item-info   { flex: 1; min-width: 0; }
+  .item-nombre { font-weight: 700; font-size: .8rem; line-height: 1.3; }
+  .item-talla  { font-size: .68rem; color: #4338ca;
+                 background: rgba(79,70,229,.08); border-radius: 4px;
+                 padding: 1px 5px; margin-left: 4px; }
+  .item-precio-info { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 2px; }
+  .item-precio-unit { font-size: .72rem; color: var(--muted); }
+  .item-hint    { font-size: .65rem; color: var(--warning); }
+
+  .badge-mayoreo {
+    font-size: .6rem; font-weight: 700; padding: 1px 6px; border-radius: 10px;
+    background: rgba(217,119,6,.1); color: #92400e; border: 1px solid rgba(217,119,6,.25);
+  }
+  .badge-detal {
+    font-size: .6rem; font-weight: 700; padding: 1px 6px; border-radius: 10px;
+    background: rgba(79,70,229,.08); color: #4338ca; border: 1px solid rgba(79,70,229,.2);
+  }
+  .badge-tipo {
+    font-size: .6rem; font-weight: 700; padding: 1px 6px; border-radius: 10px;
+    background: var(--elevated); color: var(--muted); border: 1px solid var(--border);
+  }
+
+  .qty-controls { display: flex; align-items: center; gap: 3px; }
+  .qty-btn {
+    width: 25px; height: 25px; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--surface);
+    color: var(--text); font-size: .85rem; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; transition: all .15s;
+  }
+  .qty-btn:hover { background: var(--accent); border-color: var(--accent); }
+  .qty-btn.del:hover { background: var(--danger); border-color: var(--danger); }
+  .qty-val { font-weight: 700; font-size: .88rem; min-width: 22px; text-align: center; }
+  .item-subtotal { font-weight: 700; font-size: .85rem; color: var(--success); white-space: nowrap; }
+
+  /* Footer carrito */
+  .carrito-footer { border-top: 1px solid var(--border); padding: 12px 14px; flex-shrink: 0;
+                    max-height: calc(100vh - 70px); overflow-y: auto; }
+  .total-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .total-lbl { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+  .total-final { font-size: 1.45rem; font-weight: 800; color: var(--success); }
+
+  .metodo-btns { display: grid; grid-template-columns: repeat(3,1fr); gap: 5px; margin-bottom: 10px; }
+  .metodo-btn {
+    background: var(--elevated); border: 1px solid var(--border);
+    color: var(--muted); border-radius: 6px; padding: 7px 4px;
+    font-size: .7rem; font-weight: 600; cursor: pointer; text-align: center;
+    transition: all .15s;
+  }
+  .metodo-btn:hover, .metodo-btn.active {
+    background: rgba(79,70,229,.08); border-color: rgba(79,70,229,.3); color: #4338ca;
+  }
+
+  .cambio-row {
+    display: flex; justify-content: space-between; align-items: center;
+    border-radius: 6px; padding: 7px 10px; margin-top: 6px;
+    border: 1px solid transparent;
+  }
+  .cambio-row.ok  { background: rgba(34,197,94,.1);   border-color: rgba(34,197,94,.3); }
+  .cambio-row.err { background: rgba(239,68,68,.1);   border-color: rgba(239,68,68,.3); }
+  .cambio-val     { font-weight: 800; font-size: .95rem; }
+  .cambio-val.ok  { color: var(--success); }
+  .cambio-val.err { color: var(--danger); }
+
+  .btn-cobrar {
+    width: 100%; padding: 13px; background: var(--success);
+    border: none; border-radius: 8px; color: #fff;
+    font-size: .95rem; font-weight: 800; cursor: pointer;
+    transition: filter .15s;
+  }
+  .btn-cobrar:hover    { filter: brightness(1.1); }
+  .btn-cobrar:disabled { opacity: .4; cursor: not-allowed; filter: none; }
+  .btn-limpiar {
+    width: 100%; padding: 7px; background: transparent;
+    border: 1px solid var(--border); border-radius: 8px; color: var(--muted);
+    font-size: .78rem; cursor: pointer; margin-top: 6px; transition: all .15s;
+  }
+  .btn-limpiar:hover { border-color: var(--danger); color: var(--danger); }
+
+  /* ── MODALES ─────────────────────────────────────────────────── */
+  .overlay {
+    position: fixed; inset: 0; background: rgba(15,23,42,.45);
+    display: flex; align-items: center; justify-content: center; z-index: 999;
+  }
+  .modal-box {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 14px; padding: 26px; width: 360px;
+    max-height: 90vh; overflow-y: auto;
+    box-shadow: 0 20px 60px rgba(15,23,42,.2);
+  }
+  .modal-box.wide { width: 420px; }
+  .modal-header {
+    display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px;
+  }
+  .modal-title { font-size: .95rem; font-weight: 800; }
+  .btn-close {
+    background: none; border: none; color: var(--muted);
+    font-size: 1.2rem; cursor: pointer; line-height: 1; padding: 2px;
+  }
+  .btn-close:hover { color: var(--text); }
+
+  /* Ticket */
+  .ticket-linea { display: flex; justify-content: space-between; font-size: .8rem; padding: 4px 0; border-bottom: 1px solid var(--border); }
+  .ticket-desc  { flex: 1; padding-right: 8px; }
+  .ticket-monto { white-space: nowrap; font-weight: 600; }
+  .ticket-total { display: flex; justify-content: space-between; font-weight: 800; font-size: 1.05rem; color: var(--success); padding-top: 10px; }
+
+  /* Resumen KPI */
+  .kpi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+  .kpi-card {
+    background: var(--elevated); border: 1px solid var(--border);
+    border-radius: 8px; padding: 12px; text-align: center;
+  }
+  .kpi-card.accent { border-color: rgba(79,70,229,.25); background: rgba(79,70,229,.05); }
+  .kpi-val { font-size: 1.25rem; font-weight: 800; color: var(--text); }
+  .kpi-card.accent .kpi-val { color: #4338ca; }
+  .kpi-lbl { font-size: .65rem; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin-top: 2px; }
+
+  .resumen-titulo { font-size: .68rem; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin: 12px 0 6px; }
+  .resumen-section {
+    background: var(--elevated); border: 1px solid var(--border);
+    border-radius: 8px; padding: 10px 12px; font-size: .82rem;
+  }
+  .resumen-fila {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 5px 0; border-bottom: 1px solid var(--border);
+  }
+  .resumen-fila:last-child { border-bottom: none; }
+
+  /* Toast */
+  #toastContainer {
+    position: fixed; bottom: 18px; right: 18px;
+    display: flex; flex-direction: column; gap: 7px; z-index: 9999;
+  }
+  .toast-msg {
+    background: var(--elevated); border: 1px solid var(--border);
+    border-radius: 8px; padding: 9px 14px; font-size: .8rem;
+    display: flex; align-items: center; gap: 8px; max-width: 300px;
+    animation: toastIn .2s ease;
+  }
+  .toast-msg.success { border-color: rgba(34,197,94,.4); }
+  .toast-msg.error   { border-color: rgba(220,38,38,.3); color: #b91c1c; }
+  @keyframes toastIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+
+  /* ── Print (ticket) ──────────────────────────────────────────── */
+  @media print {
+    body > * { display: none !important; }
+    #ticketOverlay { display: block !important; position: static !important;
+                     background: none !important; }
+    #ticketAcciones { display: none !important; }
+    #printArea { display: block !important; width: 72mm; margin: 0 auto;
+                 padding: 4px; font-size: 10px; }
+  }
+
+  /* Spinner */
+  .spin { animation: spin 1s linear infinite; display: inline-block; }
+  @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════════════════
+     SCANNER INPUT — oculto, siempre enfocado en el POS
+     La pistola HID escribe aquí y dispara onchange
+════════════════════════════════════════════════════════════ -->
+<input id="scannerInput" type="text" autocomplete="off"
+       onchange="onScannerInput(event)">
+
+<!-- ══════════════════════════════════════════════════════════
+     LOGIN
+════════════════════════════════════════════════════════════ -->
+<div id="loginScreen">
+  <div class="login-box">
+    <!-- Logo -->
+    <div style="text-align:center;margin-bottom:24px;">
+      <div style="width:56px;height:56px;background:linear-gradient(135deg,#4f46e5,#818cf8);
+                  border-radius:14px;display:inline-flex;align-items:center;justify-content:center;
+                  font-size:1.6rem;margin-bottom:12px;">👗</div>
+      <h1 style="font-size:1.25rem;font-weight:800;margin:0">Bonita</h1>
+      <p style="color:var(--muted);font-size:.8rem;margin:4px 0 0">Sistema de Punto de Venta</p>
+    </div>
+
+    <!-- Formulario -->
+    <div style="display:flex;flex-direction:column;gap:12px;">
+      <div>
+        <label style="font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:5px;">Usuario</label>
+        <input id="loginUsuario" class="inp" type="text" placeholder="admin / cajero1"
+               autocomplete="username" autofocus
+               onkeydown="if(event.key==='Enter') document.getElementById('loginPin').focus()">
+      </div>
+      <div>
+        <label style="font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:5px;">PIN</label>
+        <input id="loginPin" class="inp" type="password" placeholder="••••"
+               autocomplete="current-password" maxlength="8"
+               onkeydown="if(event.key==='Enter') doLogin()">
+      </div>
+      <div id="loginError" style="color:var(--danger);font-size:.78rem;min-height:16px;text-align:center;"></div>
+      <button id="btnLogin" class="btn-primary" onclick="doLogin()">Ingresar</button>
+    </div>
+
+    <p style="text-align:center;font-size:.68rem;color:var(--muted);margin-top:20px;">
+      Demo: <strong style="color:#64748b;">admin</strong> / PIN <strong style="color:#64748b;">1234</strong>
+    </p>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════
+     POS PRINCIPAL
+════════════════════════════════════════════════════════════ -->
+<div id="posScreen" class="hidden">
+<div class="pos-layout">
+
+  <!-- ── Topbar ── -->
+  <header class="topbar">
+    <div class="topbar-logo">
+      <div class="logo-icon">👗</div>
+      Bonita POS
+    </div>
+
+    <div class="topbar-right">
+      <!-- Info usuario -->
+      <div class="user-badge">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+        <span id="userNombre">Cajero</span>
+        <span id="userRol" style="background:rgba(79,70,229,.1);color:#4338ca;border-radius:4px;padding:1px 5px;font-size:.65rem;"></span>
+      </div>
+      <button class="tbtn" onclick="verResumen()">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        Resumen
+      </button>
+      <button class="tbtn" onclick="mostrarCierre()">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        Cierre
+      </button>
+      <button class="tbtn danger" onclick="logout()" title="Cerrar sesión">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- ── Panel productos ── -->
+  <main class="productos-panel">
+
+    <!-- Barra: búsqueda manual + selector tipo venta -->
+    <div class="search-bar">
+      <input class="inp" id="busquedaManual" type="text" placeholder="🔍 Buscar o escanear producto…"
+             onkeydown="onBusquedaKeydown(event)" autocomplete="off">
+      <div class="tipoventa-wrap">
+        <button class="tipoventa-btn detal active" onclick="setTipoVenta('detal',this)">Por prenda</button>
+        <button class="tipoventa-btn mayoreo"      onclick="setTipoVenta('mayoreo',this)">Al por mayor</button>
+      </div>
+    </div>
+
+    <!-- Indicador de modo activo -->
+    <div id="tipoVentaBanner" style="font-size:.72rem;padding:5px 10px;border-radius:6px;
+         background:rgba(79,70,229,.06);border:1px solid rgba(79,70,229,.2);color:#4338ca;display:none;">
+      Modo <strong>Al por mayor</strong> activo — los precios mayoreo se aplican automáticamente al alcanzar la cantidad mínima.
+    </div>
+
+    <!-- Filtros de categoría -->
+    <div class="cats" id="categorias"></div>
+
+    <!-- Grid de productos -->
+    <div class="productos-grid" id="productosGrid">
+      <div style="color:var(--muted);font-size:.85rem;padding:20px;grid-column:1/-1;">Cargando productos…</div>
+    </div>
+
+  </main>
+
+  <!-- ── Panel carrito ── -->
+  <aside class="carrito-panel">
+    <div class="carrito-header">
+      <span>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#4f46e5" stroke-width="2.5" style="width:15px;height:15px;vertical-align:middle;margin-right:5px"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
+        Pedido
+      </span>
+      <span id="carritoBadge" class="hidden">0</span>
+    </div>
+
+    <div id="carritoEmpty" class="carrito-empty">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="width:40px;height:40px;opacity:.3"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
+      <span style="font-size:.82rem;">Escanea o selecciona productos</span>
+      <span style="font-size:.7rem;color:#475569;">Enter confirma el scanner</span>
+    </div>
+    <div class="carrito-items hidden" id="carritoItems"></div>
+
+    <!-- Footer -->
+    <div class="carrito-footer">
+      <div class="total-row">
+        <span class="total-lbl">Subtotal</span>
+        <span style="font-weight:700;" id="subtotalVal">$0</span>
+      </div>
+      <div class="total-row">
+        <span class="total-lbl">Descuento</span>
+        <div style="display:flex;align-items:center;gap:5px;">
+          <span style="color:var(--muted);font-size:.78rem;">$</span>
+          <input type="number" id="descuentoInput" value="0" min="0"
+                 class="inp" style="width:80px;padding:4px 8px;font-size:.82rem;"
+                 oninput="actualizarTotales()">
+        </div>
+      </div>
+      <div class="total-row" style="margin-top:6px;">
+        <span style="font-weight:800;">TOTAL</span>
+        <span class="total-final" id="totalVal">$0</span>
+      </div>
+
+      <div style="display:flex;gap:6px;margin-top:10px;">
+        <button id="tipoPagoContado" class="metodo-btn tipo-pago-btn active" style="flex:1" onclick="setTipoPago('contado',this)">Contado</button>
+        <button id="tipoPagoCredito" class="metodo-btn tipo-pago-btn" style="flex:1" onclick="setTipoPago('credito',this)">A crédito</button>
+      </div>
+
+      <div id="creditoSection" class="hidden" style="margin:10px 0;">
+        <label style="font-size:.68rem;color:var(--muted);text-transform:uppercase;display:block;margin-bottom:4px;">Cliente</label>
+        <input id="clienteNombre" class="inp" maxlength="150" placeholder="Nombre completo" style="margin-bottom:6px;">
+        <input id="clienteDocumento" class="inp" maxlength="40" placeholder="Cédula / documento" style="margin-bottom:6px;">
+        <label style="font-size:.68rem;color:var(--muted);display:block;margin-bottom:4px;">Abono inicial (opcional)</label>
+        <input id="abonoInicial" type="number" min="0" step="1000" value="0" class="inp" oninput="actualizarCuotas()">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;">
+          <strong style="font-size:.75rem;">Cuotas</strong>
+          <button type="button" class="tbtn" onclick="agregarCuota()">+ Agregar cuota</button>
+        </div>
+        <div id="cuotasVenta" style="display:flex;flex-direction:column;gap:5px;margin-top:5px;"></div>
+        <div id="cuotasAviso" style="font-size:.68rem;color:var(--muted);margin-top:4px;"></div>
+      </div>
+
+      <!-- Métodos de pago -->
+      <label style="font-size:.68rem;color:var(--muted);text-transform:uppercase;display:block;margin:10px 0 4px;">
+        Método de pago o del abono inicial
+      </label>
+      <div class="metodo-btns" style="margin-top:10px;">
+        <button class="metodo-btn active" onclick="setMetodo('efectivo',this)">
+          <div style="font-size:1rem;margin-bottom:2px;">💵</div>Efectivo
+        </button>
+        <button class="metodo-btn" onclick="setMetodo('tarjeta',this)">
+          <div style="font-size:1rem;margin-bottom:2px;">💳</div>Tarjeta
+        </button>
+        <button class="metodo-btn" onclick="setMetodo('transferencia',this)">
+          <div style="font-size:1rem;margin-bottom:2px;">📱</div>Transfer.
+        </button>
+      </div>
+
+      <!-- Efectivo recibido + cambio -->
+      <div id="efectivoSection" style="margin-bottom:10px;">
+        <label style="font-size:.68rem;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:4px;">
+          Efectivo recibido
+        </label>
+        <input type="number" id="efectivoRecibido" min="0" step="1000" placeholder="$0"
+               class="inp" style="font-size:.9rem;font-weight:700;padding:8px 10px;"
+               oninput="calcularCambio()">
+        <div id="cambioRow" class="cambio-row hidden">
+          <span id="cambioLabel" style="font-size:.8rem;color:var(--muted);">Cambio</span>
+          <span id="cambioVal" class="cambio-val ok">$0</span>
+        </div>
+      </div>
+
+      <button class="btn-cobrar" id="btnCobrar" onclick="cobrar()" disabled>
+        Cobrar <span style="font-size:.8rem;opacity:.8;">(F2)</span>
+      </button>
+      <button class="btn-limpiar" onclick="limpiarCarrito()">Limpiar pedido</button>
+    </div>
+  </aside>
+
+</div><!-- .pos-layout -->
+</div><!-- #posScreen -->
+
+<!-- ══════════════════════════════════════════════════════════
+     MODAL: TICKET
+════════════════════════════════════════════════════════════ -->
+<div id="ticketOverlay" class="overlay hidden" onclick="if(event.target===this) cerrarTicket()">
+  <div style="background:#fff;border-radius:4px;padding:0;width:320px;max-height:92vh;
+              overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.7);">
+
+    <!-- Botones de acción (fuera del área de impresión) -->
+    <div id="ticketAcciones" style="background:#fff;border-radius:4px 4px 0 0;
+         display:flex;gap:8px;padding:10px 12px;border-bottom:2px solid #e2e8f0;">
+      <button onclick="imprimirTicket()"
+              style="flex:1;background:#475569;border:none;color:#fff;border-radius:6px;
+                     padding:8px;font-size:.8rem;font-weight:700;cursor:pointer;">
+        🖨️ Imprimir
+      </button>
+      <button onclick="cerrarTicket()"
+              style="flex:2;background:#15803d;border:none;color:#fff;border-radius:6px;
+                     padding:8px;font-size:.85rem;font-weight:800;cursor:pointer;">
+        + Nueva venta
+      </button>
+    </div>
+
+    <!-- RECIBO (área de impresión) -->
+    <div id="printArea" style="background:#fff;color:#000;font-family:'Courier New',Courier,monospace;
+         font-size:11px;padding:12px 14px;line-height:1.45;">
+
+      <!-- Encabezado empresa -->
+      <div style="text-align:center;margin-bottom:6px;">
+        <div style="font-size:14px;font-weight:900;letter-spacing:.5px;">BONITA S.A.S</div>
+        <div>CL 15 # 8-32 LOCAL 101</div>
+        <div>BOGOTÁ D.C.</div>
+        <div>NIT: 900.123.456-1 &nbsp; TEL: 3101234567</div>
+      </div>
+
+      <div style="border-top:1px dashed #000;margin:6px 0;"></div>
+
+      <!-- Número + nombre cliente -->
+      <div style="margin-bottom:4px;">
+        <span style="font-size:13px;font-weight:900;">No: <span id="ticketNumero">#0</span></span>
+      </div>
+      <div style="margin-bottom:4px;">
+        Atendido por: <strong id="ticketCajero"></strong>
+      </div>
+      <div style="margin-bottom:2px;">
+        Tipo: <strong id="ticketTipo"></strong> &nbsp;|&nbsp; <span id="ticketMetodo"></span>
+      </div>
+      <div id="ticketClienteRow" style="display:none;margin-bottom:2px;">
+        Cliente: <strong id="ticketCliente"></strong>
+      </div>
+      <div id="ticketSaldoRow" style="display:none;margin-bottom:2px;font-weight:700;">
+        Abono: <span id="ticketAbono"></span> &nbsp; Pendiente: <span id="ticketSaldo"></span>
+      </div>
+
+      <div style="border-top:1px dashed #000;margin:6px 0;"></div>
+
+      <!-- Columnas cabecera -->
+      <div style="display:flex;justify-content:space-between;font-weight:700;
+                  border-bottom:1px dashed #000;padding-bottom:3px;margin-bottom:4px;">
+        <span>CAN. PRE. DESCRIPCIÓN</span>
+        <span>SUMA</span>
+      </div>
+
+      <!-- Líneas de productos -->
+      <div id="ticketLineas"></div>
+
+      <div style="border-top:1px dashed #000;margin:6px 0;"></div>
+
+      <!-- Totales -->
+      <div style="display:flex;justify-content:space-between;margin-bottom:2px;">
+        <span>Sub Total:</span>
+        <span id="ticketSubtotal"></span>
+      </div>
+      <div id="ticketDescuentoRow" style="display:flex;justify-content:space-between;margin-bottom:2px;">
+        <span>Dto. Total:</span>
+        <span id="ticketDescuento" style="color:#000;"></span>
+      </div>
+
+      <div style="border-top:1px dashed #000;margin:6px 0;"></div>
+
+      <!-- TOTAL GRANDE -->
+      <div style="text-align:center;font-size:14px;font-weight:900;margin:6px 0;">
+        <span id="ticketArtics"></span> ARTIC. TOTAL: <span id="ticketTotal"></span>
+      </div>
+
+      <div style="border-top:1px dashed #000;margin:6px 0;"></div>
+
+      <!-- Cambio -->
+      <div id="ticketCambioRow" style="display:flex;justify-content:space-between;
+                                       margin-bottom:4px;display:none;">
+        <span>Cambio entregado:</span>
+        <span id="ticketCambio"></span>
+      </div>
+
+      <!-- Fecha y hora -->
+      <div style="margin-bottom:4px;">
+        <span id="ticketFecha"></span>
+      </div>
+
+      <div style="border-top:1px dashed #000;margin:6px 0;"></div>
+
+      <!-- Pie -->
+      <div style="text-align:center;margin-top:6px;">
+        <div style="font-weight:700;">IVA INCLUIDO</div>
+        <div>GRACIAS POR SU VISITA</div>
+      </div>
+
+    </div><!-- /printArea -->
+  </div>
+</div>
+
+
+<!-- ══════════════════════════════════════════════════════════
+     MODAL: RESUMEN DEL DÍA
+════════════════════════════════════════════════════════════ -->
+<div id="resumenOverlay" class="overlay hidden" onclick="if(event.target===this) this.classList.add('hidden')">
+  <div class="modal-box wide">
+    <div class="modal-header">
+      <span class="modal-title">📊 Ventas de hoy</span>
+      <button class="btn-close" onclick="document.getElementById('resumenOverlay').classList.add('hidden')">✕</button>
+    </div>
+    <div id="resumenContenido"></div>
+  </div>
+</div>
+
+
+<!-- ══════════════════════════════════════════════════════════
+     MODAL: CIERRE DE CAJA
+════════════════════════════════════════════════════════════ -->
+<div id="cierreOverlay" class="overlay hidden" onclick="if(event.target===this) this.classList.add('hidden')">
+  <div class="modal-box">
+    <div class="modal-header">
+      <span class="modal-title">🏦 Cierre de caja</span>
+      <button class="btn-close" onclick="document.getElementById('cierreOverlay').classList.add('hidden')">✕</button>
+    </div>
+    <div id="cierreResumen" style="margin-bottom:14px;"></div>
+    <textarea id="cierreNotas" placeholder="Notas del cierre (opcional)"
+              class="inp" rows="2" style="resize:none;margin-bottom:12px;"></textarea>
+    <div style="display:flex;gap:8px;">
+      <button class="btn-limpiar" style="flex:1;margin:0;"
+              onclick="document.getElementById('cierreOverlay').classList.add('hidden')">Cancelar</button>
+      <button class="btn-cobrar" style="flex:2;background:var(--warning);" onclick="confirmarCierre()">
+        Confirmar cierre
+      </button>
+    </div>
+  </div>
+</div>
+
+
+<!-- Toasts -->
+<div id="toastContainer"></div>
+
+<script src="/static/pos.js"></script>
+</body>
+</html>

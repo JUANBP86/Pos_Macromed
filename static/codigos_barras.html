@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BONITA S.A.S — Códigos de Barras</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: #1a1d27;
+    font-family: 'Segoe UI', Arial, sans-serif;
+    color: #f1f5f9;
+    padding: 24px 16px 48px;
+  }
+
+  header { text-align: center; margin-bottom: 8px; }
+  header h1 { font-size: 1.4rem; font-weight: 800; color: #fbbf24; letter-spacing: .5px; }
+  header p  { font-size: .85rem; color: #94a3b8; margin-top: 6px; }
+
+  .btn-imprimir {
+    display: block; margin: 16px auto 28px;
+    padding: 10px 36px; background: #6366f1; color: #fff;
+    font-size: .95rem; font-weight: 700; border: none;
+    border-radius: 8px; cursor: pointer; letter-spacing: .5px;
+  }
+  .btn-imprimir:hover { background: #818cf8; }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 18px;
+    max-width: 800px;
+    margin: 0 auto;
+  }
+
+  .tarjeta {
+    background: #fff; color: #111;
+    border-radius: 8px; padding: 14px 12px 12px;
+    display: flex; flex-direction: column; align-items: center; gap: 5px;
+    box-shadow: 0 4px 14px rgba(0,0,0,.5);
+  }
+
+  .tarjeta svg { width: 100%; max-width: 280px; }
+
+  .t-nombre  { font-size: .92rem; font-weight: 800; color: #1e293b; text-align: center; }
+  .t-variante{ font-size: .76rem; color: #64748b; }
+  .t-precio  { font-size: 1rem;   font-weight: 800; color: #16a34a; margin-top: 2px; }
+  .t-codigo  { font-size: .7rem;  color: #94a3b8; font-family: monospace; }
+
+  @media print {
+    body { background: #fff !important; padding: 0; }
+    header h1 { color: #000 !important; }
+    header p  { color: #444 !important; }
+    .btn-imprimir { display: none !important; }
+    .grid {
+      display: grid; grid-template-columns: repeat(2, 1fr);
+      gap: 4mm; max-width: 100%; width: 100%;
+    }
+    .tarjeta {
+      border: 1px solid #ccc; border-radius: 0;
+      box-shadow: none; padding: 8px;
+      break-inside: avoid; page-break-inside: avoid;
+    }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>BONITA S.A.S — Catálogo de Códigos de Barras</h1>
+  <p>Imprime esta página, recorta las tarjetas y escanéalas para probar el POS</p>
+</header>
+
+<button class="btn-imprimir" onclick="window.print()">🖨️ Imprimir página</button>
+
+<div class="grid" id="grid"></div>
+
+<script>
+// ─── Datos de productos ───────────────────────────────────────
+const productos = [
+  { codigo: "7700001000018", nombre: "Camiseta Básica",  talla: "S",  color: "Blanca", precio: "$25.000" },
+  { codigo: "7700001000025", nombre: "Camiseta Básica",  talla: "M",  color: "Blanca", precio: "$25.000" },
+  { codigo: "7700001000032", nombre: "Camiseta Básica",  talla: "L",  color: "Negra",  precio: "$25.000" },
+  { codigo: "7700002000017", nombre: "Jean Clásico",     talla: "32", color: "Azul",   precio: "$85.000" },
+  { codigo: "7700002000024", nombre: "Jean Clásico",     talla: "34", color: "Azul",   precio: "$85.000" },
+  { codigo: "7700003000016", nombre: "Vestido Floral",   talla: "M",  color: "Rosado", precio: "$65.000" },
+  { codigo: "7700007000012", nombre: "Chaqueta Jean",    talla: "M",  color: "Azul",   precio: "$120.000"},
+  { codigo: "7700008000011", nombre: "Pantaloneta Dep.", talla: "M",  color: "Gris",   precio: "$35.000" },
+];
+
+// ─── Generador de código de barras EAN-13 en SVG puro ────────
+// Tablas de codificación EAN-13
+const L = { // Left-odd
+  "0":"0001101","1":"0011001","2":"0010011","3":"0111101","4":"0100011",
+  "5":"0110001","6":"0101111","7":"0111011","8":"0110111","9":"0001011"
+};
+const G = { // Left-even (espejo de R)
+  "0":"0100111","1":"0110011","2":"0011011","3":"0100001","4":"0011101",
+  "5":"0111001","6":"0000101","7":"0010001","8":"0001001","9":"0010111"
+};
+const R = { // Right
+  "0":"1110010","1":"1100110","2":"1101100","3":"1000010","4":"1011100",
+  "5":"1001110","6":"1010000","7":"1000100","8":"1001000","9":"1110100"
+};
+
+// Estructura del primer dígito (qué tabla usar para pos 2-7)
+const PRIMERA = {
+  "0":"LLLLLL","1":"LLGLGG","2":"LLGGLG","3":"LLGGGL","4":"LGLLGG",
+  "5":"LGGLLG","6":"LGGGLL","7":"LGLGLG","8":"LGLGGL","9":"LGGLGL"
+};
+
+function ean13Barras(codigo) {
+  // Aseguramos 12 dígitos + calcular dígito de control si falta
+  let d = codigo.replace(/\D/g,'');
+  if (d.length === 12) {
+    // calcular checksum
+    let s = 0;
+    for (let i = 0; i < 12; i++) s += parseInt(d[i]) * (i % 2 === 0 ? 1 : 3);
+    d += ((10 - (s % 10)) % 10).toString();
+  }
+  if (d.length !== 13) return null;
+
+  const estructura = PRIMERA[d[0]];
+  let bits = "101"; // Guard start
+
+  // 6 dígitos izquierda
+  for (let i = 0; i < 6; i++) {
+    const tipo = estructura[i];
+    bits += tipo === "L" ? L[d[i+1]] : G[d[i+1]];
+  }
+
+  bits += "01010"; // Center guard
+
+  // 6 dígitos derecha
+  for (let i = 7; i < 13; i++) {
+    bits += R[d[i]];
+  }
+
+  bits += "101"; // Guard end
+  return { bits, digitos: d };
+}
+
+function generarSVG(codigo) {
+  const resultado = ean13Barras(codigo);
+  if (!resultado) return "<p>Error</p>";
+
+  const { bits, digitos } = resultado;
+  const barW   = 2;      // ancho de cada módulo en px
+  const altoBarra   = 60;
+  const altoGuarda  = 70; // guardas más largas
+  const margenX = 18;  // espacio para el primer dígito
+  const margenY = 6;
+  const textoY  = altoGuarda + margenY + 10;
+  const totalH  = textoY + 4;
+  const totalW  = bits.length * barW + margenX * 2;
+
+  // Posiciones de las guardas (para saber dónde son más largas)
+  // Start: bits 0-2, Center: bits 27-31, End: bits 56-58
+  const esGuarda = (i) =>
+    i < 3 || (i >= 27 && i <= 31) || i >= bits.length - 3;
+
+  let barras = "";
+  for (let i = 0; i < bits.length; i++) {
+    if (bits[i] === "1") {
+      const x = margenX + i * barW;
+      const h = esGuarda(i) ? altoGuarda : altoBarra;
+      barras += `<rect x="${x}" y="${margenY}" width="${barW}" height="${h}" fill="#000"/>`;
+    }
+  }
+
+  // Texto debajo: d[0] | d[1-6] | d[7-12]
+  const xIzq  = margenX + 3 * barW + 3 * barW + 0.5; // después de start guard
+  const xCent = margenX + 32 * barW; // después de center guard
+  const xDer  = margenX + (bits.length - 3) * barW + 4;
+
+  // dígitos en grupos
+  const g1 = digitos[0];
+  const g2 = digitos.slice(1, 7).split("").join(" ");
+  const g3 = digitos.slice(7).split("").join(" ");
+
+  return `<svg xmlns="http://www.w3.org/2000/svg"
+               viewBox="0 0 ${totalW} ${totalH}"
+               style="display:block;width:100%;max-width:280px;">
+    <rect width="${totalW}" height="${totalH}" fill="#fff"/>
+    ${barras}
+    <text x="${4}" y="${textoY}" font-family="Courier New,monospace"
+          font-size="9" fill="#000" text-anchor="middle">${g1}</text>
+    <text x="${margenX + 3*barW + 7*barW*3.5}" y="${textoY}" font-family="Courier New,monospace"
+          font-size="9" fill="#000" text-anchor="middle">${digitos.slice(1,7)}</text>
+    <text x="${margenX + 32*barW + 7*barW*3}" y="${textoY}" font-family="Courier New,monospace"
+          font-size="9" fill="#000" text-anchor="middle">${digitos.slice(7)}</text>
+  </svg>`;
+}
+
+// ─── Renderizar tarjetas ──────────────────────────────────────
+const grid = document.getElementById("grid");
+
+productos.forEach(p => {
+  const div = document.createElement("div");
+  div.className = "tarjeta";
+  div.innerHTML = `
+    ${generarSVG(p.codigo)}
+    <div class="t-nombre">${p.nombre}</div>
+    <div class="t-variante">Talla: <strong>${p.talla}</strong> &nbsp;|&nbsp; Color: <strong>${p.color}</strong></div>
+    <div class="t-precio">${p.precio}</div>
+    <div class="t-codigo">${p.codigo}</div>
+  `;
+  grid.appendChild(div);
+});
+</script>
+</body>
+</html>

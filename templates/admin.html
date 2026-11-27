@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Backoffice — Bonita</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  :root {
+    --bg:      #f4f6fb;
+    --surface: #ffffff;
+    --elev:    #f8fafc;
+    --border:  #e2e8f0;
+    --accent:  #4f46e5;
+    --success: #15803d;
+    --warning: #d97706;
+    --danger:  #dc2626;
+    --text:    #1e293b;
+    --muted:   #64748b;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+               font-family: ui-sans-serif, system-ui, sans-serif; margin: 0; }
+
+  /* ── Scrollbar ── */
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+  /* ── Utils ── */
+  .hidden { display: none !important; }
+
+  /* ── Input ── */
+  .inp {
+    width: 100%; background: var(--elev); border: 1px solid var(--border);
+    color: var(--text); border-radius: 8px; padding: 8px 12px;
+    font-size: .875rem; outline: none; transition: border-color .15s;
+  }
+  .inp:focus { border-color: var(--accent); }
+  .inp::placeholder { color: var(--muted); }
+
+  /* ── Botones ── */
+  .btn { border: none; border-radius: 7px; padding: 8px 14px; font-weight: 700;
+         font-size: .82rem; cursor: pointer; transition: filter .15s; display: inline-flex;
+         align-items: center; gap: 6px; }
+  .btn:hover   { filter: brightness(1.1); }
+  .btn:disabled { opacity: .4; cursor: not-allowed; filter: none; }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-success { background: var(--success); color: #fff; }
+  .btn-warning { background: var(--warning); color: #000; }
+  .btn-danger  { background: var(--danger);  color: #fff; }
+  .btn-ghost   { background: var(--elev); border: 1px solid var(--border); color: var(--muted); }
+  .btn-ghost:hover { color: var(--text); background: #eef2ff; }
+  .btn-sm { padding: 5px 10px; font-size: .75rem; border-radius: 6px; }
+
+  /* ── Layout ── */
+  .admin-layout {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    grid-template-rows: 52px minmax(0, 1fr);
+    height: 100vh;
+    height: 100dvh;
+  }
+
+  /* ── Topbar ── */
+  .topbar {
+    grid-column: 1 / -1;
+    background: var(--surface); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; padding: 0 16px; gap: 12px;
+  }
+  .logo { font-weight: 800; font-size: .95rem; display: flex; align-items: center; gap: 8px; }
+  .logo-icon {
+    width: 30px; height: 30px; border-radius: 7px;
+    background: linear-gradient(135deg,var(--accent),#818cf8);
+    display: flex; align-items: center; justify-content: center; font-size: .85rem;
+  }
+  .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .badge-user {
+    background: rgba(79,70,229,.08); border: 1px solid rgba(79,70,229,.2);
+    color: #4338ca; border-radius: 6px; padding: 4px 10px; font-size: .72rem; font-weight: 700;
+  }
+
+  /* ── Sidebar ── */
+  .sidebar {
+    background: var(--surface); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; padding: 10px 8px; gap: 2px;
+    overflow-y: auto;
+  }
+  .nav-item {
+    display: flex; align-items: center; gap: 10px; padding: 9px 12px;
+    border-radius: 8px; font-size: .82rem; font-weight: 600;
+    color: var(--muted); cursor: pointer; transition: all .15s; border: none;
+    background: transparent; width: 100%; text-align: left;
+  }
+  .nav-item:hover { background: var(--elev); color: var(--text); }
+  .nav-item.active { background: rgba(79,70,229,.08); color: #4338ca; border: 1px solid rgba(79,70,229,.2); }
+  .nav-section { font-size: .62rem; color: var(--muted); text-transform: uppercase;
+                 letter-spacing: .5px; padding: 10px 12px 4px; }
+
+  /* ── Main content ── */
+  .main-content {
+    overflow-y: auto; padding: 20px; background: var(--bg);
+    display: flex; flex-direction: column; gap: 18px;
+    min-width: 0; min-height: 0;
+  }
+  .main-content > * { flex-shrink: 0; }
+  .page-title { font-size: 1.15rem; font-weight: 800; }
+  .page-subtitle { font-size: .8rem; color: var(--muted); margin-top: 2px; }
+
+  /* ── KPI cards ── */
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px,1fr)); gap: 10px; }
+  .kpi-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 16px;
+  }
+  .kpi-card.accent { border-color: rgba(79,70,229,.25); background: rgba(79,70,229,.05); }
+  .kpi-card.green  { border-color: rgba(21,128,61,.25);  background: rgba(21,128,61,.04); }
+  .kpi-card.yellow { border-color: rgba(217,119,6,.25); background: rgba(217,119,6,.05); }
+  .kpi-icon  { font-size: 1.3rem; margin-bottom: 8px; }
+  .kpi-val   { font-size: 1.5rem; font-weight: 800; }
+  .kpi-lbl   { font-size: .68rem; color: var(--muted); text-transform: uppercase;
+               letter-spacing: .5px; margin-top: 3px; }
+
+  /* ── Tabla genérica ── */
+  .table-wrap {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; overflow: hidden; min-width: 0;
+  }
+  .table-toolbar {
+    display: flex; align-items: center; gap: 10px; padding: 12px 14px;
+    border-bottom: 1px solid var(--border); flex-wrap: wrap;
+  }
+  .table-toolbar-title { font-weight: 700; font-size: .9rem; flex: 1; min-width: 120px; }
+  table { width: 100%; border-collapse: collapse; font-size: .8rem; }
+  thead th {
+    background: var(--elev); color: var(--muted);
+    text-transform: uppercase; font-size: .65rem; letter-spacing: .5px;
+    padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  tbody tr { border-bottom: 1px solid var(--border); transition: background .1s; }
+  tbody tr:last-child { border-bottom: none; }
+  tbody tr:hover { background: #f8fafc; }
+  tbody td { padding: 9px 12px; }
+  .td-actions { display: flex; gap: 5px; }
+
+  /* Badges */
+  .badge {
+    display: inline-block; border-radius: 10px; padding: 2px 8px;
+    font-size: .65rem; font-weight: 700; border: 1px solid transparent;
+  }
+  .badge-green  { background: rgba(21,128,61,.08);  color: #166534; border-color: rgba(21,128,61,.2); }
+  .badge-red    { background: rgba(220,38,38,.08);  color: #b91c1c; border-color: rgba(220,38,38,.2); }
+  .badge-yellow { background: rgba(217,119,6,.08); color: #92400e; border-color: rgba(217,119,6,.2); }
+  .badge-blue   { background: rgba(79,70,229,.08); color: #4338ca; border-color: rgba(79,70,229,.2); }
+  .badge-gray   { background: rgba(100,116,139,.08);color: var(--muted); border-color: rgba(100,116,139,.2); }
+
+  /* ── Modal ── */
+  .overlay {
+    position: fixed; inset: 0; background: rgba(15,23,42,.45);
+    display: flex; align-items: center; justify-content: center; z-index: 999;
+  }
+  .modal {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 14px; padding: 26px; width: 480px;
+    max-height: 90vh; overflow-y: auto;
+    box-shadow: 0 20px 60px rgba(15,23,42,.2);
+  }
+  .modal.sm { width: 360px; }
+  .modal-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 20px;
+  }
+  .modal-title { font-weight: 800; font-size: .95rem; }
+  .btn-close {
+    background: none; border: none; color: var(--muted);
+    font-size: 1.1rem; cursor: pointer; padding: 2px 6px; border-radius: 4px;
+  }
+  .btn-close:hover { color: var(--text); background: var(--elev); }
+  .form-group { margin-bottom: 14px; }
+  .form-label {
+    display: block; font-size: .72rem; color: var(--muted);
+    text-transform: uppercase; letter-spacing: .5px; margin-bottom: 5px;
+  }
+  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+  /* ── Chart placeholder ── */
+  .chart-wrap {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 16px;
+  }
+  .chart-title { font-weight: 700; font-size: .88rem; margin-bottom: 14px; }
+  .bar-chart { display: flex; align-items: flex-end; gap: 6px; height: 100px; }
+  .bar-item { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .bar-fill { width: 100%; border-radius: 4px 4px 0 0; min-height: 4px;
+              background: var(--accent); transition: height .4s; }
+  .bar-lbl  { font-size: .6rem; color: var(--muted); }
+
+  /* ── Toast ── */
+  #toastContainer {
+    position: fixed; bottom: 18px; right: 18px;
+    display: flex; flex-direction: column; gap: 7px; z-index: 9999;
+  }
+  .toast-msg {
+    background: var(--elev); border: 1px solid var(--border);
+    border-radius: 8px; padding: 9px 14px; font-size: .8rem;
+    display: flex; align-items: center; gap: 8px;
+    animation: toastIn .2s ease; max-width: 300px;
+  }
+  .toast-msg.success { border-color: rgba(34,197,94,.4); }
+  .toast-msg.error   { border-color: rgba(220,38,38,.3); color: #b91c1c; }
+  .toast-msg.warning { border-color: rgba(217,119,6,.3); color: #92400e; }
+  @keyframes toastIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+
+  /* ── Low stock highlight ── */
+  tr.low-stock td:first-child { border-left: 3px solid var(--warning); }
+
+  /* ── Spinner ── */
+  .spin { animation: spin .8s linear infinite; display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .cartera-page-header { display: flex; flex-direction: column; gap: 8px; }
+  .cartera-vista { width: 100%; }
+  .cartera-tabs {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 2px 0 6px;
+    border-bottom: 1px solid var(--border);
+    -webkit-overflow-scrolling: touch;
+  }
+  .cartera-tab {
+    flex: 0 0 auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--muted);
+    padding: 8px 12px;
+    font: inherit;
+    font-size: .8rem;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .cartera-tab.active {
+    color: #4338ca;
+    background: rgba(79,70,229,.08);
+    border-color: rgba(79,70,229,.25);
+  }
+  .cartera-entry-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .cartera-table-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  @media (max-width: 760px) {
+    html, body { height: auto; min-height: 100%; overflow-x: hidden; overflow-y: auto; }
+    .admin-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto;
+      height: auto;
+      min-height: 100vh;
+      min-height: 100dvh;
+    }
+    .topbar { min-height: 52px; flex-wrap: wrap; padding: 8px 12px; }
+    .topbar-right { flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+    .sidebar {
+      flex-direction: row;
+      overflow-x: auto;
+      overflow-y: hidden;
+      padding: 6px;
+      border-right: 0;
+      border-bottom: 1px solid var(--border);
+      -webkit-overflow-scrolling: touch;
+    }
+    .nav-section { display: none; }
+    .nav-item { flex: 0 0 auto; width: auto; white-space: nowrap; padding: 8px 10px; }
+    .main-content { overflow: visible; padding: 12px; gap: 12px; }
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .cartera-entry-grid { grid-template-columns: minmax(0, 1fr); }
+    .cartera-entry-grid > * { grid-column: auto !important; }
+    #carteraBuscarAdmin, #carteraFiltroAdmin {
+      width: 100% !important;
+      max-width: none !important;
+      flex: 1 1 100%;
+    }
+    .modal, .modal.sm { width: 100%; max-width: 100%; max-height: calc(100dvh - 24px); padding: 18px; }
+    .overlay { align-items: flex-start; overflow-y: auto; padding: 12px; }
+    #toastContainer { left: 12px; right: 12px; bottom: 12px; }
+    .toast-msg { max-width: 100%; }
+  }
+  @media (max-width: 380px) {
+    .topbar-right { width: 100%; justify-content: flex-start; margin-left: 0; }
+    .kpi-card { padding: 12px; }
+    .kpi-val { font-size: 1.2rem; }
+    .table-toolbar { padding: 10px; }
+  }
+  @media print {
+    body.printing-document * { visibility: hidden !important; }
+    body.printing-document .print-document-overlay,
+    body.printing-document .print-document-overlay * { visibility: visible !important; }
+    body.printing-document .print-document-overlay {
+      position: fixed !important; inset: 0 !important; display: block !important;
+      background: #fff !important;
+    }
+    body.printing-document .print-document-overlay .modal {
+      position: fixed; inset: 0; width: 100%; max-height: none; overflow: visible;
+      margin: 0; padding: 18px; border: 0; border-radius: 0; box-shadow: none;
+    }
+    body.printing-document .print-hide { display: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ════════════════════════════════════════════════════════
+     LOGIN ADMIN
+════════════════════════════════════════════════════════ -->
+<div id="loginScreen" style="height:100vh;display:flex;align-items:center;justify-content:center;
+     background:radial-gradient(ellipse at 50% 35%,rgba(79,70,229,.08) 0%,transparent 65%),var(--bg);">
+  <div style="background:var(--surface);border:1px solid var(--border);border-radius:16px;
+              padding:38px 34px;width:360px;box-shadow:0 12px 40px rgba(15,23,42,.12);">
+    <div style="text-align:center;margin-bottom:24px;">
+      <div style="width:54px;height:54px;background:linear-gradient(135deg,#4f46e5,#818cf8);
+                  border-radius:14px;display:inline-flex;align-items:center;justify-content:center;
+                  font-size:1.5rem;margin-bottom:12px;">⚙️</div>
+      <h1 style="font-size:1.2rem;font-weight:800;margin:0">Panel Administrativo</h1>
+      <p style="color:var(--muted);font-size:.78rem;margin:4px 0 0">Solo administradores</p>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:11px;">
+      <div>
+        <label class="form-label">Usuario</label>
+        <input id="loginUsuario" class="inp" type="text" placeholder="admin"
+               autocomplete="username" autofocus
+               onkeydown="if(event.key==='Enter') document.getElementById('loginPin').focus()">
+      </div>
+      <div>
+        <label class="form-label">PIN</label>
+        <input id="loginPin" class="inp" type="password" placeholder="••••"
+               autocomplete="current-password" maxlength="8"
+               onkeydown="if(event.key==='Enter') doLogin()">
+      </div>
+      <div id="loginError" style="color:var(--danger);font-size:.78rem;min-height:16px;text-align:center;"></div>
+      <button id="btnLogin" class="btn btn-primary" style="width:100%;justify-content:center;" onclick="doLogin()">
+        Ingresar al backoffice
+      </button>
+    </div>
+    <p style="text-align:center;font-size:.68rem;color:var(--muted);margin-top:18px;">
+      <a href="/pos" style="color:#4338ca;text-decoration:none;">← Volver al POS</a>
+    </p>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════
+     PANEL PRINCIPAL
+════════════════════════════════════════════════════════ -->
+<div id="adminScreen" class="hidden">
+<div class="admin-layout">
+
+  <!-- Topbar -->
+  <header class="topbar">
+    <div class="logo">
+      <div class="logo-icon">👗</div>
+      Bonita — Backoffice
+    </div>
+    <div class="topbar-right">
+      <div class="badge-user" id="userNombre">Admin</div>
+      <a href="/pos" style="text-decoration:none;">
+        <button class="btn btn-ghost btn-sm">🏪 Ir al POS</button>
+      </a>
+      <button class="btn btn-ghost btn-sm" onclick="doLogout()">Salir</button>
+    </div>
+  </header>
+
+  <!-- Sidebar -->
+  <nav class="sidebar">
+    <div class="nav-section">Menú</div>
+    <button class="nav-item active" id="nav-dashboard" onclick="showPage('dashboard')">
+      📊 Dashboard
+    </button>
+    <button class="nav-item" id="nav-inventario" onclick="showPage('inventario')">
+      📦 Inventario
+    </button>
+    <button class="nav-item" id="nav-ventas" onclick="showPage('ventas')">
+      💰 Ventas
+    </button>
+    <button class="nav-item" id="nav-cartera" onclick="showPage('cartera')">
+      📒 Cartera
+    </button>
+    <div class="nav-section">Administración</div>
+    <button class="nav-item" id="nav-usuarios" onclick="showPage('usuarios')">
+      👤 Usuarios
+    </button>
+    <button class="nav-item" id="nav-cierres" onclick="showPage('cierres')">
+      🏦 Cierres de Caja
+    </button>
+  </nav>
+
+  <!-- Contenido principal (se inyecta dinámicamente) -->
+  <main class="main-content" id="mainContent">
+    <div style="color:var(--muted);padding:40px;text-align:center;">Cargando…</div>
+  </main>
+
+</div><!-- .admin-layout -->
+</div><!-- #adminScreen -->
+
+
+<!-- ════════════════════════════════════════════════════════
+     MODALES
+════════════════════════════════════════════════════════ -->
+
+<!-- Modal Producto (crear/editar) -->
+<div id="modalProductoOverlay" class="overlay hidden" onclick="if(event.target===this) cerrarModalProducto()">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title" id="modalProductoTitulo">Nuevo producto</span>
+      <button class="btn-close" onclick="cerrarModalProducto()">✕</button>
+    </div>
+    <form id="formProducto" onsubmit="guardarProducto(event)">
+      <input type="hidden" id="prodId">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Código de barras *</label>
+          <input class="inp" id="prodCodigo" required placeholder="EAN/UPC">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Referencia</label>
+          <input class="inp" id="prodReferencia" placeholder="Ref. interna">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Nombre *</label>
+        <input class="inp" id="prodNombre" required placeholder="Camiseta Básica">
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Categoría</label>
+          <input class="inp" id="prodCategoria" list="catList" placeholder="Camisetas">
+          <datalist id="catList"></datalist>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Unidad</label>
+          <input class="inp" id="prodUnidad" value="und">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Talla</label>
+          <input class="inp" id="prodTalla" placeholder="S / M / L / 32…">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Color</label>
+          <input class="inp" id="prodColor" placeholder="Azul, Rojo…">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Precio detal *</label>
+          <input class="inp" id="prodPrecioDetal" type="number" min="0" step="100" required placeholder="25000">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Precio mayoreo</label>
+          <input class="inp" id="prodPrecioMayoreo" type="number" min="0" step="100" placeholder="18000">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Cant. mínima mayoreo</label>
+          <input class="inp" id="prodCantMinMay" type="number" min="1" value="6">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Costo compra</label>
+          <input class="inp" id="prodCosto" type="number" min="0" step="100" placeholder="12000">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Stock actual</label>
+          <input class="inp" id="prodStock" type="number" min="0" value="0">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Stock mínimo (alerta)</label>
+          <input class="inp" id="prodStockMin" type="number" min="0" value="2">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Descripción</label>
+        <textarea class="inp" id="prodDescripcion" rows="2" style="resize:none" placeholder="Detalles adicionales…"></textarea>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px;">
+        <button type="button" class="btn btn-ghost" onclick="cerrarModalProducto()">Cancelar</button>
+        <button type="submit" class="btn btn-success" id="btnGuardarProducto">Guardar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal Usuario (crear/editar) -->
+<div id="modalUsuarioOverlay" class="overlay hidden" onclick="if(event.target===this) cerrarModalUsuario()">
+  <div class="modal sm">
+    <div class="modal-header">
+      <span class="modal-title" id="modalUsuarioTitulo">Nuevo usuario</span>
+      <button class="btn-close" onclick="cerrarModalUsuario()">✕</button>
+    </div>
+    <form id="formUsuario" onsubmit="guardarUsuario(event)">
+      <input type="hidden" id="usuId">
+      <div class="form-group">
+        <label class="form-label">Nombre completo *</label>
+        <input class="inp" id="usuNombre" required placeholder="Cajero 3">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Usuario (login) *</label>
+        <input class="inp" id="usuUsuario" required placeholder="cajero3">
+      </div>
+      <div class="form-group">
+        <label class="form-label">PIN <span id="pinHelp" style="color:var(--muted)">(requerido)</span></label>
+        <input class="inp" id="usuPin" type="password" maxlength="8" placeholder="••••">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Rol</label>
+        <select class="inp" id="usuRol">
+          <option value="cajero">Cajero</option>
+          <option value="admin">Administrador</option>
+        </select>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px;">
+        <button type="button" class="btn btn-ghost" onclick="cerrarModalUsuario()">Cancelar</button>
+        <button type="submit" class="btn btn-success">Guardar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal Confirmación genérica -->
+<div id="confirmOverlay" class="overlay hidden" onclick="if(event.target===this) cerrarConfirm()">
+  <div class="modal sm">
+    <div class="modal-header">
+      <span class="modal-title" id="confirmTitulo">Confirmar</span>
+      <button class="btn-close" onclick="cerrarConfirm()">✕</button>
+    </div>
+    <p id="confirmMensaje" style="font-size:.85rem;color:var(--muted);margin-bottom:20px;"></p>
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <button class="btn btn-ghost" onclick="cerrarConfirm()">Cancelar</button>
+      <button class="btn btn-danger" id="btnConfirmOk">Confirmar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Detalle Venta -->
+<div id="modalVentaOverlay" class="overlay hidden" onclick="if(event.target===this) this.classList.add('hidden')">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title" id="modalVentaTitulo">Detalle de venta</span>
+      <button class="btn-close" onclick="document.getElementById('modalVentaOverlay').classList.add('hidden')">✕</button>
+    </div>
+    <div id="modalVentaContenido"></div>
+  </div>
+</div>
+
+<!-- Estado de cuenta del cliente -->
+<div id="modalEstadoCuentaOverlay" class="overlay hidden" onclick="if(event.target===this) cerrarDocumentoCartera('modalEstadoCuentaOverlay')">
+  <div class="modal" style="width:min(760px,94vw);">
+    <div class="modal-header print-hide">
+      <span class="modal-title">Estado de cuenta</span>
+      <button class="btn-close" onclick="cerrarDocumentoCartera('modalEstadoCuentaOverlay')">✕</button>
+    </div>
+    <div id="estadoCuentaContenido"></div>
+    <div class="print-hide" style="display:flex;justify-content:flex-end;margin-top:14px;">
+      <button class="btn btn-primary" onclick="imprimirDocumentoCartera('modalEstadoCuentaOverlay')">Imprimir / Guardar PDF</button>
+    </div>
+  </div>
+</div>
+
+<!-- Recibo de abono -->
+<div id="modalReciboAbonoOverlay" class="overlay hidden" onclick="if(event.target===this) cerrarDocumentoCartera('modalReciboAbonoOverlay')">
+  <div class="modal sm">
+    <div class="modal-header print-hide">
+      <span class="modal-title">Recibo de abono</span>
+      <button class="btn-close" onclick="cerrarDocumentoCartera('modalReciboAbonoOverlay')">✕</button>
+    </div>
+    <div id="reciboAbonoContenido"></div>
+    <div class="print-hide" style="display:flex;justify-content:flex-end;margin-top:14px;">
+      <button class="btn btn-primary" onclick="imprimirDocumentoCartera('modalReciboAbonoOverlay')">Imprimir / Guardar PDF</button>
+    </div>
+  </div>
+</div>
+
+<!-- Editor de cuotas -->
+<div id="modalCuotasOverlay" class="overlay hidden" onclick="if(event.target===this) cerrarDocumentoCartera('modalCuotasOverlay')">
+  <div class="modal" style="width:min(620px,94vw);">
+    <div class="modal-header">
+      <span class="modal-title" id="cuotasEditarTitulo">Editar cuotas</span>
+      <button class="btn-close" type="button" onclick="cerrarDocumentoCartera('modalCuotasOverlay')">✕</button>
+    </div>
+    <form onsubmit="guardarCuotasAdmin(event)">
+      <div id="cuotasEditorAdmin"></div>
+      <div id="cuotasEditorResumen" style="font-size:.8rem;font-weight:700;margin:12px 0;"></div>
+      <div style="display:flex;justify-content:space-between;gap:8px;">
+        <button class="btn btn-ghost" type="button" onclick="agregarCuotaEditorAdmin()">Agregar cuota</button>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-ghost" type="button" onclick="cerrarDocumentoCartera('modalCuotasOverlay')">Cancelar</button>
+          <button class="btn btn-primary" type="submit">Guardar cambios</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Toasts -->
+<div id="toastContainer"></div>
+
+<script src="/static/admin.js?v=cartera-tabs-1"></script>
+</body>
+</html>
