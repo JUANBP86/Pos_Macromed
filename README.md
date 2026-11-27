@@ -99,9 +99,22 @@ Authorization: Bearer <token>
 | PUT    | /api/pos/cajeros/\<id\>     | Editar cajero                |
 | DELETE | /api/pos/cajeros/\<id\>     | Desactivar cajero            |
 
+## Clientes
+
+La sección **Clientes** del backoffice permite buscar clientes por nombre, documento o teléfono, crear y editar sus datos, consultar cuántas cuentas tienen pendientes y abrir su estado de cuenta. Los clientes no se eliminan desde este módulo para conservar el historial asociado a ventas y cartera. La gestión requiere una sesión de administrador.
+
+| Método | Ruta | Descripción |
+|--------|------|-------------|
+| GET | /api/pos/clientes/buscar?documento=\<cedula\> | Buscar un cliente por documento para autocompletar datos en el POS |
+| GET | /api/pos/clientes | Listar clientes con resumen de cuentas y saldo pendiente |
+| POST | /api/pos/clientes | Crear cliente |
+| PUT | /api/pos/clientes/\<id\> | Actualizar nombre, documento y teléfono |
+
+El documento es obligatorio y único. En las ventas a crédito del POS también se exige el teléfono; el formulario lo completa al buscar por cédula o permite ingresarlo manualmente. En el backoffice el teléfono sigue siendo opcional y puede quitarse al editar.
+
 ## Cartera y ventas a crédito
 
-En el POS se puede registrar una venta de contado o a crédito. Para el crédito se identifica al cliente por nombre y documento, se registra un abono inicial opcional y se asignan las cuotas con monto y fecha de vencimiento. La venta genera factura y descuenta el inventario igual que una venta de contado.
+En el POS se puede registrar una venta de contado o a crédito. Para el crédito se identifica al cliente por cédula, se recuperan sus datos si ya existe y se exige nombre y teléfono. Se puede registrar un abono inicial opcional y asignar las cuotas con monto y fecha de vencimiento. La venta genera factura y descuenta el inventario igual que una venta de contado.
 
 La sección **Cartera** del backoffice permite:
 
@@ -109,6 +122,9 @@ La sección **Cartera** del backoffice permite:
 - Buscar por cliente o documento y filtrar cuentas pendientes, vencidas o pagadas.
 - Consultar el estado consolidado de un cliente, sus facturas, cuotas, vencimientos y abonos.
 - Registrar abonos parciales, consultar e imprimir su recibo o guardar el comprobante como PDF.
+- Registrar abonos combinando efectivo, tarjeta y transferencia, con el desglose en el recibo.
+- Reversar un abono equivocado conservando el movimiento original, el motivo, el administrador y la fecha; el saldo y las cuotas se actualizan.
+- Registrar seguimientos de cobro con resultado, canal, notas, teléfono y próxima fecha de contacto.
 - Ajustar el plan de cuotas sin alterar el saldo pendiente ni eliminar cuotas que ya tengan abonos.
 - Revisar saldos vencidos y los que vencen en los próximos 30 días.
 
@@ -124,6 +140,8 @@ La importación valida todas las filas antes de guardar: si hay errores, no impo
 | POST | /api/pos/cartera/anterior | Registrar un saldo anterior |
 | POST | /api/pos/cartera/\<id\>/abonos | Registrar un abono a una cuenta |
 | GET | /api/pos/cartera/\<id\>/abonos/\<abono_id\> | Consultar los datos de un recibo |
+| POST | /api/pos/cartera/\<id\>/abonos/\<abono_id\>/reversar | Reversar un abono conservando la auditoría |
+| POST | /api/pos/cartera/\<id\>/seguimientos | Registrar un seguimiento de cobro |
 | PUT | /api/pos/cartera/\<id\>/cuotas | Editar las cuotas de una cuenta |
 
 Al actualizar una instalación existente, las nuevas tablas y columnas se crean automáticamente al iniciar el servidor.

@@ -5,6 +5,7 @@ Cada request obtiene una conexión del pool y la devuelve al finalizar.
 """
 
 import click
+from decimal import Decimal
 from urllib.parse import urlparse
 import psycopg
 import psycopg.rows
@@ -113,9 +114,81 @@ def _create_tables(app):
         conn = _pool.getconn()
         try:
             conn.execute(_DDL)
+            _migrar_abonos_cartera(conn)
             conn.commit()
         finally:
             _pool.putconn(conn)
+
+
+def _migrar_abonos_cartera(conn):
+    """Completa desglose y asignaciones de abonos existentes de forma idempotente."""
+    conn.execute(
+        """UPDATE abonos_cartera
+           SET monto_efectivo = monto
+           WHERE metodo_pago = 'efectivo'
+             AND monto_efectivo = 0 AND monto_tarjeta = 0 AND monto_transferencia = 0"""
+    )
+    conn.execute(
+        """UPDATE abonos_cartera
+           SET monto_tarjeta = monto
+           WHERE metodo_pago = 'tarjeta'
+             AND monto_efectivo = 0 AND monto_tarjeta = 0 AND monto_transferencia = 0"""
+    )
+    conn.execute(
+        """UPDATE abonos_cartera
+           SET monto_transferencia = monto
+           WHERE metodo_pago = 'transferencia'
+             AND monto_efectivo = 0 AND monto_tarjeta = 0 AND monto_transferencia = 0"""
+    )
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT a.id, a.cuenta_id, a.monto, a.notas
+                 FROM abonos_cartera a
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM abonos_cuotas ac WHERE ac.abono_id = a.id
+                )
+                ORDER BY a.cuenta_id, a.fecha, a.id"""
+        )
+        abonos = cur.fetchall()
+        cuenta_id_actual = None
+        cuotas = []
+        for abono in abonos:
+            if abono["notas"] == "Abono inicial de factura":
+                continue
+            if abono["cuenta_id"] != cuenta_id_actual:
+                cuenta_id_actual = abono["cuenta_id"]
+                cur.execute(
+                    """SELECT id, abonado FROM cuotas_cartera
+                       WHERE cuenta_id = %s
+                       ORDER BY fecha_vencimiento, numero""",
+                    (cuenta_id_actual,),
+                )
+                cuotas = [
+                    {"id": q["id"], "pendiente_asignar": Decimal(q["abonado"])}
+                    for q in cur.fetchall()
+                ]
+
+            restante = Decimal(abono["monto"])
+            for cuota in cuotas:
+                asignado = min(restante, cuota["pendiente_asignar"])
+                if asignado <= 0:
+                    continue
+                cur.execute(
+                    """INSERT INTO abonos_cuotas (abono_id, cuota_id, monto)
+                       VALUES (%s, %s, %s)
+                       ON CONFLICT (abono_id, cuota_id) DO NOTHING""",
+                    (abono["id"], cuota["id"], asignado),
+                )
+                restante -= asignado
+                cuota["pendiente_asignar"] -= asignado
+                if restante <= 0:
+                    break
+            if restante > 0:
+                raise RuntimeError(
+                    f"No se pudieron reconstruir las cuotas del abono {abono['id']}; "
+                    f"faltan {restante} por asignar."
+                )
 
 
 def _seed(app):
@@ -312,6 +385,43 @@ CREATE TABLE IF NOT EXISTS abonos_cartera (
 
 CREATE INDEX IF NOT EXISTS idx_abonos_cuenta ON abonos_cartera (cuenta_id);
 CREATE INDEX IF NOT EXISTS idx_abonos_fecha ON abonos_cartera (fecha);
+
+ALTER TABLE abonos_cartera
+    ADD COLUMN IF NOT EXISTS monto_efectivo NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (monto_efectivo >= 0),
+    ADD COLUMN IF NOT EXISTS monto_tarjeta NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (monto_tarjeta >= 0),
+    ADD COLUMN IF NOT EXISTS monto_transferencia NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (monto_transferencia >= 0);
+
+CREATE TABLE IF NOT EXISTS abonos_cuotas (
+    abono_id    INTEGER         NOT NULL REFERENCES abonos_cartera(id),
+    cuota_id    INTEGER         NOT NULL REFERENCES cuotas_cartera(id),
+    monto       NUMERIC(12,2)   NOT NULL CHECK (monto > 0),
+    PRIMARY KEY (abono_id, cuota_id)
+);
+
+CREATE TABLE IF NOT EXISTS reversiones_abonos (
+    id              SERIAL          PRIMARY KEY,
+    abono_id        INTEGER         NOT NULL UNIQUE REFERENCES abonos_cartera(id),
+    usuario_id      INTEGER         NOT NULL REFERENCES usuarios_cajas(id),
+    motivo          TEXT            NOT NULL,
+    fecha           TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS seguimientos_cartera (
+    id                  SERIAL          PRIMARY KEY,
+    cuenta_id           INTEGER         NOT NULL REFERENCES cuentas_cobrar(id),
+    usuario_id          INTEGER         NOT NULL REFERENCES usuarios_cajas(id),
+    resultado           VARCHAR(30)     NOT NULL
+                                        CHECK (resultado IN ('contactado','promesa_pago','sin_compromiso','no_responde','numero_incorrecto')),
+    canal               VARCHAR(20)     NOT NULL
+                                        CHECK (canal IN ('llamada','whatsapp','presencial','otro')),
+    notas               TEXT,
+    proxima_fecha       DATE,
+    telefono            VARCHAR(30),
+    fecha               TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_seguimientos_cuenta_fecha
+    ON seguimientos_cartera (cuenta_id, fecha DESC);
 
 CREATE TABLE IF NOT EXISTS importes_cartera (
     id                  SERIAL          PRIMARY KEY,

@@ -390,6 +390,9 @@
     <button class="nav-item" id="nav-cartera" onclick="showPage('cartera')">
       📒 Cartera
     </button>
+    <button class="nav-item" id="nav-clientes" onclick="showPage('clientes')">
+      👥 Clientes
+    </button>
     <div class="nav-section">Administración</div>
     <button class="nav-item" id="nav-usuarios" onclick="showPage('usuarios')">
       👤 Usuarios
@@ -534,6 +537,35 @@
   </div>
 </div>
 
+<!-- Modal Cliente (crear/editar) -->
+<div id="modalClienteOverlay" class="overlay hidden" onclick="if(event.target===this) cerrarModalClienteAdmin()">
+  <div class="modal sm">
+    <div class="modal-header">
+      <span class="modal-title" id="modalClienteTitulo">Nuevo cliente</span>
+      <button class="btn-close" type="button" onclick="cerrarModalClienteAdmin()">✕</button>
+    </div>
+    <form id="formClienteAdmin" onsubmit="guardarClienteAdmin(event)">
+      <input type="hidden" id="clienteIdAdmin">
+      <div class="form-group">
+        <label class="form-label" for="clienteNombreAdmin">Nombre completo *</label>
+        <input class="inp" id="clienteNombreAdmin" maxlength="150" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="clienteDocumentoAdmin">Documento *</label>
+        <input class="inp" id="clienteDocumentoAdmin" maxlength="40" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="clienteTelefonoAdmin">Teléfono</label>
+        <input class="inp" id="clienteTelefonoAdmin" type="tel" maxlength="30">
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px;">
+        <button type="button" class="btn btn-ghost" onclick="cerrarModalClienteAdmin()">Cancelar</button>
+        <button type="submit" class="btn btn-success" id="btnGuardarClienteAdmin">Guardar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- Modal Confirmación genérica -->
 <div id="confirmOverlay" class="overlay hidden" onclick="if(event.target===this) cerrarConfirm()">
   <div class="modal sm">
@@ -588,6 +620,55 @@
   </div>
 </div>
 
+<!-- Seguimiento de cartera -->
+<div id="seguimientoCarteraOverlay" class="overlay hidden" onclick="if(event.target===this) this.classList.add('hidden')">
+  <div class="modal sm">
+    <div class="modal-header">
+      <span class="modal-title" id="seguimientoCuentaTitulo">Registrar contacto</span>
+      <button class="btn-close" type="button" onclick="document.getElementById('seguimientoCarteraOverlay').classList.add('hidden')">✕</button>
+    </div>
+    <form id="seguimientoCarteraForm" onsubmit="guardarSeguimientoCarteraAdmin(event)">
+      <div class="form-group">
+        <label class="form-label" for="seguimientoResultado">Resultado</label>
+        <select id="seguimientoResultado" class="inp" required>
+          <option value="contactado">Contactado</option>
+          <option value="promesa_pago">Prometió pagar</option>
+          <option value="sin_compromiso">Sin compromiso</option>
+          <option value="no_responde">No responde</option>
+          <option value="numero_incorrecto">Número incorrecto</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>
+          <span class="form-label">Canal</span>
+          <select id="seguimientoCanal" class="inp" required>
+            <option value="llamada">Llamada</option>
+            <option value="whatsapp">WhatsApp</option>
+            <option value="presencial">Presencial</option>
+            <option value="otro">Otro</option>
+          </select>
+        </label>
+        <label>
+          <span class="form-label">Teléfono de contacto</span>
+          <input id="seguimientoTelefono" class="inp" maxlength="30" placeholder="Teléfono">
+        </label>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="seguimientoProximaFecha">Próxima fecha de contacto</label>
+        <input id="seguimientoProximaFecha" type="date" class="inp">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="seguimientoNotas">Notas</label>
+        <textarea id="seguimientoNotas" class="inp" maxlength="1500" rows="3" placeholder="Acuerdo, horario u observaciones"></textarea>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button class="btn btn-ghost" type="button" onclick="document.getElementById('seguimientoCarteraOverlay').classList.add('hidden')">Cancelar</button>
+        <button class="btn btn-primary" type="submit">Guardar seguimiento</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- Editor de cuotas -->
 <div id="modalCuotasOverlay" class="overlay hidden" onclick="if(event.target===this) cerrarDocumentoCartera('modalCuotasOverlay')">
   <div class="modal" style="width:min(620px,94vw);">
@@ -612,6 +693,6 @@
 <!-- Toasts -->
 <div id="toastContainer"></div>
 
-<script src="/static/admin.js?v=cartera-tabs-1"></script>
+<script src="/static/admin.js?v=clientes-1"></script>
 </body>
 </html>

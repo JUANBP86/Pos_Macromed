@@ -519,9 +519,16 @@
       </div>
 
       <div id="creditoSection" class="hidden" style="margin:10px 0;">
-        <label style="font-size:.68rem;color:var(--muted);text-transform:uppercase;display:block;margin-bottom:4px;">Cliente</label>
-        <input id="clienteNombre" class="inp" maxlength="150" placeholder="Nombre completo" style="margin-bottom:6px;">
-        <input id="clienteDocumento" class="inp" maxlength="40" placeholder="Cédula / documento" style="margin-bottom:6px;">
+        <label for="clienteDocumento" style="font-size:.68rem;color:var(--muted);text-transform:uppercase;display:block;margin-bottom:4px;">Cédula / documento *</label>
+        <div style="display:flex;gap:6px;margin-bottom:6px;">
+          <input id="clienteDocumento" class="inp" maxlength="40" required placeholder="Número de cédula" oninput="actualizarDocumentoClienteCredito()" onkeydown="if(event.key==='Enter'){event.preventDefault();buscarClienteCredito();}" style="flex:1;min-width:0;">
+          <button id="btnBuscarCliente" type="button" class="tbtn" onclick="buscarClienteCredito()">Buscar</button>
+        </div>
+        <div id="clienteBusquedaEstado" role="status" aria-live="polite" style="font-size:.68rem;color:var(--muted);margin:-2px 0 6px;"></div>
+        <label for="clienteNombre" style="font-size:.68rem;color:var(--muted);text-transform:uppercase;display:block;margin-bottom:4px;">Nombre completo *</label>
+        <input id="clienteNombre" class="inp" maxlength="150" required placeholder="Nombre completo" style="margin-bottom:6px;">
+        <label for="clienteTelefono" style="font-size:.68rem;color:var(--muted);text-transform:uppercase;display:block;margin-bottom:4px;">Teléfono *</label>
+        <input id="clienteTelefono" class="inp" type="tel" inputmode="tel" autocomplete="tel" maxlength="30" required placeholder="Número de teléfono" style="margin-bottom:6px;">
         <label style="font-size:.68rem;color:var(--muted);display:block;margin-bottom:4px;">Abono inicial (opcional)</label>
         <input id="abonoInicial" type="number" min="0" step="1000" value="0" class="inp" oninput="actualizarCuotas()">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;">

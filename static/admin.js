@@ -11,8 +11,10 @@ let _paginaActual = "dashboard";
 let _productos = [];   // cache inventario
 let _ventas    = [];   // cache ventas
 let _usuarios  = [];   // cache usuarios
+let _clientes  = [];
 let _carteraCuentas = [];
 let _carteraCuentaEditar = null;
+let _carteraCuentaSeguimiento = null;
 let _carteraVistaActual = "resumen";
 
 // ── Init ─────────────────────────────────────────────────────
@@ -91,6 +93,7 @@ function showPage(page) {
         inventario: renderInventario,
         ventas:     renderVentas,
         cartera:    renderCartera,
+        clientes:   renderClientes,
         usuarios:   renderUsuarios,
         cierres:    renderCierres,
     };
@@ -627,6 +630,7 @@ async function renderCartera() {
         const limite30 = fechaLocalAdmin(new Date(Date.now() + 30 * 86400000));
         const vencido = cuentas.reduce((total, c) => total + saldoCuotasHasta(c, hoy, true), 0);
         const proximo = cuentas.reduce((total, c) => total + saldoCuotasEntre(c, hoy, limite30), 0);
+        const antiguedad = antiguedadCartera(cuentas, hoy);
 
         main.innerHTML = `
         <div class="cartera-page-header">
@@ -649,8 +653,21 @@ async function renderCartera() {
           </div>
 
           <div class="table-wrap">
+            <div class="table-toolbar"><span class="table-toolbar-title">Antigüedad de cuotas vencidas</span></div>
+            <div class="kpi-grid" style="padding:12px;">
+              ${antiguedad.map(grupo => `
+                <div class="kpi-card">
+                  <div class="kpi-val">$${fmtMoney(grupo.saldo)}</div>
+                  <div class="kpi-lbl">${grupo.etiqueta} · ${grupo.cuotas} cuota(s)</div>
+                </div>`).join("")}
+            </div>
+          </div>
+
+          <div class="table-wrap">
             <div class="table-toolbar">
               <span class="table-toolbar-title">Cartera por cliente</span>
+              <button class="btn btn-ghost btn-sm" type="button" onclick="exportarCarteraAdmin()">Exportar cuentas CSV</button>
+              <button class="btn btn-ghost btn-sm" type="button" onclick="exportarAbonosCarteraAdmin()">Exportar abonos CSV</button>
               <input id="carteraBuscarAdmin" class="inp" style="max-width:260px;" placeholder="Buscar por cliente o documento" oninput="filtrarCarteraAdmin()">
               <select id="carteraFiltroAdmin" class="inp" style="width:auto;" onchange="filtrarCarteraAdmin()">
                 <option value="todas">Todas</option>
@@ -709,7 +726,7 @@ async function renderCartera() {
             <div class="table-toolbar"><span class="table-toolbar-title">Facturas, cuotas y abonos</span></div>
             <div class="cartera-table-scroll">
               <table>
-                <thead><tr><th>Cliente</th><th>Origen</th><th>Vencimiento</th><th>Saldo inicial</th><th>Abonado</th><th>Pendiente</th><th>Cuotas / abonos</th><th>Registrar abono</th></tr></thead>
+                <thead><tr><th>Cliente</th><th>Origen</th><th>Vencimiento</th><th>Saldo inicial</th><th>Abonado</th><th>Pendiente</th><th>Cuotas / abonos</th><th>Seguimiento</th><th>Registrar abono</th></tr></thead>
                 <tbody id="carteraCuentasTbody"></tbody>
               </table>
             </div>
@@ -780,7 +797,36 @@ function renderCarteraListas() {
         const abonado = Number(c.total) - saldo;
         const cuotas = Array.isArray(c.cuotas) ? c.cuotas : [];
         const abonos = Array.isArray(c.abonos) ? c.abonos : [];
+        const seguimientos = Array.isArray(c.seguimientos) ? c.seguimientos : [];
         const titulo = c.origen === "venta" ? `Factura #${Number(c.venta_id)}` : "Saldo inicial";
+        const listaAbonos = abonos.map(a => {
+            const partes = [
+                ["Efectivo", a.monto_efectivo],
+                ["Tarjeta", a.monto_tarjeta],
+                ["Transferencia", a.monto_transferencia],
+            ].filter(([, monto]) => Number(monto) > 0);
+            const detalleMixto = a.metodo_pago === "mixto"
+                ? partes.length
+                    ? ` · ${partes.map(([medio, monto]) => `${medio} $${fmtMoney(monto)}`).join(" + ")}`
+                    : " · Desglose no disponible (abono anterior)"
+                : "";
+            const reverso = a.revertido
+                ? `<div style="color:var(--danger);">Reversado ${esc(a.reversion_fecha || "")} por ${esc(a.reversion_usuario || "Admin")}: ${esc(a.motivo_reversion || "")}</div>`
+                : `<button class="btn btn-danger btn-sm" type="button" onclick="reversarAbonoAdmin(${Number(c.id)},${Number(a.id)})">Reversar</button>`;
+            return `<div style="font-size:.72rem;padding:4px 0;border-bottom:1px solid var(--border);">
+              ${esc(a.fecha)} · ${esc(a.usuario || "—")} · ${esc(a.metodo_pago)} · $${fmtMoney(a.monto)}${detalleMixto}
+              <div style="display:flex;align-items:center;gap:6px;margin-top:3px;">
+                <button class="btn btn-ghost btn-sm" type="button" onclick="verReciboAbonoAdmin(${Number(c.id)},${Number(a.id)})">Recibo</button>
+                ${reverso}
+              </div>
+            </div>`;
+        }).join("");
+        const listaSeguimientos = seguimientos.map(s => `
+          <div style="font-size:.72rem;padding:4px 0;border-bottom:1px solid var(--border);">
+            <strong>${esc(etiquetaResultadoSeguimiento(s.resultado))}</strong> · ${esc(s.fecha)} · ${esc(s.usuario || "—")}
+            <div>${esc(etiquetaCanalSeguimiento(s.canal))}${s.telefono ? ` · ${esc(s.telefono)}` : ""}${s.proxima_fecha ? ` · Próximo contacto: ${esc(s.proxima_fecha)}` : ""}</div>
+            ${s.notas ? `<div>${esc(s.notas)}</div>` : ""}
+          </div>`).join("");
         return `<tr>
           <td><strong>${esc(c.cliente_nombre)}</strong><br><span style="color:var(--muted);font-size:.72rem;">${esc(c.cliente_documento)}</span></td>
           <td>${titulo}</td>
@@ -790,17 +836,26 @@ function renderCarteraListas() {
           <td style="font-weight:700;color:${saldo > 0 ? "var(--danger)" : "var(--success)"};">${saldo > 0 ? `$${fmtMoney(saldo)}` : "Pagada"}</td>
           <td style="min-width:190px;">
             ${cuotas.length ? `<div style="display:flex;align-items:center;gap:5px;"><details><summary>${cuotas.length} cuota(s)</summary>${cuotas.map(q => `<div style="font-size:.72rem;padding:3px 0;">Cuota ${Number(q.numero)} · vence ${esc(q.vencimiento)} · $${fmtMoney(q.monto)} · abonado $${fmtMoney(q.abonado)}</div>`).join("")}</details>${saldo > 0 ? `<button class="btn btn-ghost btn-sm" type="button" onclick="editarCuotasAdmin(${Number(c.id)})">Editar</button>` : ""}</div>` : ""}
-            ${abonos.length ? `<details><summary>${abonos.length} abono(s)</summary>${abonos.map(a => `<div style="font-size:.72rem;padding:3px 0;">${esc(a.fecha)} · ${esc(a.metodo_pago)} · $${fmtMoney(a.monto)} <button class="btn btn-ghost btn-sm" type="button" onclick="verReciboAbonoAdmin(${Number(c.id)},${Number(a.id)})">Recibo</button></div>`).join("")}</details>` : ""}
+            ${abonos.length ? `<details><summary>${abonos.length} abono(s)</summary>${listaAbonos}</details>` : "Sin abonos"}
+          </td>
+          <td style="min-width:220px;">
+            ${seguimientos.length ? `<details><summary>${seguimientos.length} seguimiento(s)</summary>${listaSeguimientos}</details>` : `<span style="color:var(--muted);">Sin seguimiento</span>`}
+            <button class="btn btn-ghost btn-sm" type="button" style="margin-top:5px;" onclick="abrirSeguimientoAdmin(${Number(c.id)})">Registrar contacto</button>
           </td>
           <td>${saldo > 0 ? `<div style="display:flex;min-width:250px;gap:5px;">
             <input id="abonoMontoAdmin-${Number(c.id)}" type="number" min="0.01" max="${saldo}" step="0.01" class="inp" placeholder="Monto">
-            <select id="abonoMetodoAdmin-${Number(c.id)}" class="inp" aria-label="Método de pago">
-              <option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option><option value="transferencia">Transferencia</option>
+            <select id="abonoMetodoAdmin-${Number(c.id)}" class="inp" aria-label="Método de pago" onchange="actualizarDesgloseAbonoAdmin(${Number(c.id)})">
+              <option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option><option value="transferencia">Transferencia</option><option value="mixto">Mixto</option>
             </select>
             <button class="btn btn-primary btn-sm" type="button" onclick="registrarAbonoAdmin(${Number(c.id)})">Abonar</button>
+          </div>
+          <div id="abonoDesglose-${Number(c.id)}" class="hidden" style="min-width:250px;margin-top:5px;">
+            <input id="abonoEfectivo-${Number(c.id)}" type="number" min="0" step="0.01" class="inp" placeholder="Efectivo" oninput="actualizarTotalMixtoAdmin(${Number(c.id)})" style="margin-bottom:4px;">
+            <input id="abonoTarjeta-${Number(c.id)}" type="number" min="0" step="0.01" class="inp" placeholder="Tarjeta" oninput="actualizarTotalMixtoAdmin(${Number(c.id)})" style="margin-bottom:4px;">
+            <input id="abonoTransferencia-${Number(c.id)}" type="number" min="0" step="0.01" class="inp" placeholder="Transferencia" oninput="actualizarTotalMixtoAdmin(${Number(c.id)})">
           </div>` : "—"}</td>
         </tr>`;
-    }).join("") || `<tr><td colspan="8" style="text-align:center;padding:18px;color:var(--muted);">No hay cuentas que coincidan con el filtro</td></tr>`;
+    }).join("") || `<tr><td colspan="9" style="text-align:center;padding:18px;color:var(--muted);">No hay cuentas que coincidan con el filtro</td></tr>`;
 }
 
 function filtrarCarteraAdmin() {
@@ -820,6 +875,103 @@ function saldoCuotasEntre(cuenta, desde, hasta) {
         const resta = Math.max(0, Number(cuota.monto) - Number(cuota.abonado));
         return total + (cuota.fecha_iso >= desde && cuota.fecha_iso <= hasta ? resta : 0);
     }, 0);
+}
+
+function antiguedadCartera(cuentas, hoy) {
+    const grupos = [
+        { etiqueta: "1–30 días", maxDias: 30, saldo: 0, cuotas: 0 },
+        { etiqueta: "31–60 días", maxDias: 60, saldo: 0, cuotas: 0 },
+        { etiqueta: "61–90 días", maxDias: 90, saldo: 0, cuotas: 0 },
+        { etiqueta: "Más de 90 días", maxDias: Infinity, saldo: 0, cuotas: 0 },
+    ];
+    const hoyFecha = Date.parse(`${hoy}T00:00:00Z`);
+
+    cuentas.forEach(cuenta => {
+        (cuenta.cuotas || []).forEach(cuota => {
+            const pendiente = Math.max(0, Number(cuota.monto) - Number(cuota.abonado));
+            if (!pendiente || !cuota.fecha_iso || cuota.fecha_iso >= hoy) return;
+            const [anio, mes, dia] = cuota.fecha_iso.split("-").map(Number);
+            const vencimiento = Date.UTC(anio, mes - 1, dia);
+            const diasVencida = Math.round((hoyFecha - vencimiento) / 86400000);
+            const grupo = grupos.find(item => diasVencida <= item.maxDias);
+            if (grupo) {
+                grupo.saldo += pendiente;
+                grupo.cuotas += 1;
+            }
+        });
+    });
+
+    return grupos;
+}
+
+function exportarCarteraAdmin() {
+    const filas = _carteraCuentas.map(cuenta => [
+        cuenta.cliente_nombre,
+        cuenta.cliente_documento,
+        cuenta.cliente_telefono || "",
+        cuenta.origen === "venta" ? "Venta a crédito" : "Saldo anterior",
+        cuenta.venta_id ? `Factura ${cuenta.venta_id}` : "",
+        cuenta.fecha || "",
+        Number(cuenta.total).toFixed(2),
+        (Number(cuenta.total) - Number(cuenta.saldo_pendiente)).toFixed(2),
+        Number(cuenta.saldo_pendiente).toFixed(2),
+        cuenta.proximo_vencimiento || "",
+        cuenta.descripcion || "",
+    ]);
+    descargarCsvCartera("cartera", [
+        "cliente", "documento", "telefono", "origen", "factura", "fecha", "saldo_inicial",
+        "abonado", "pendiente", "proximo_vencimiento", "descripcion",
+    ], filas);
+}
+
+function exportarAbonosCarteraAdmin() {
+    const filas = _carteraCuentas.flatMap(cuenta =>
+        (cuenta.abonos || []).map(abono => [
+            abono.id,
+            cuenta.cliente_nombre,
+            cuenta.cliente_documento,
+            cuenta.origen === "venta" ? "Venta a crédito" : "Saldo anterior",
+            cuenta.venta_id ? `Factura ${cuenta.venta_id}` : "",
+            abono.fecha,
+            abono.usuario || "",
+            Number(abono.monto).toFixed(2),
+            abono.metodo_pago,
+            Number(abono.monto_efectivo || 0).toFixed(2),
+            Number(abono.monto_tarjeta || 0).toFixed(2),
+            Number(abono.monto_transferencia || 0).toFixed(2),
+            abono.revertido ? "Reversado" : "Vigente",
+            abono.motivo_reversion || "",
+            abono.reversion_fecha || "",
+            abono.reversion_usuario || "",
+        ])
+    );
+    if (!filas.length) {
+        toast("No hay abonos para exportar", "warning");
+        return;
+    }
+    descargarCsvCartera("abonos-cartera", [
+        "abono_id", "cliente", "documento", "origen", "factura",
+        "fecha", "recibido_por", "monto", "metodo_pago", "monto_efectivo",
+        "monto_tarjeta", "monto_transferencia", "estado", "motivo_reversion",
+        "fecha_reversion", "reversado_por",
+    ], filas);
+}
+
+function descargarCsvCartera(nombre, encabezados, filas) {
+    const celda = valor => {
+        let texto = String(valor ?? "");
+        if (/^[\s\u0000-\u001f]*[=+\-@]/.test(texto)) texto = `'${texto}`;
+        return `"${texto.replace(/"/g, '""')}"`;
+    };
+    const contenido = "\uFEFF" + [encabezados, ...filas]
+        .map(fila => fila.map(celda).join(";"))
+        .join("\r\n");
+    const url = URL.createObjectURL(new Blob([contenido], { type: "text/csv;charset=utf-8" }));
+    const enlace = document.createElement("a");
+    enlace.href = url;
+    enlace.download = `${nombre}-${hoyCarteraISO()}.csv`;
+    enlace.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function hoyCarteraISO() {
@@ -856,14 +1008,96 @@ async function registrarCarteraAnteriorAdmin(event) {
 async function registrarAbonoAdmin(cuentaId) {
     const monto = Number(document.getElementById(`abonoMontoAdmin-${cuentaId}`).value);
     const metodo = document.getElementById(`abonoMetodoAdmin-${cuentaId}`).value;
+    const body = { monto, metodo_pago: metodo };
+    if (metodo === "mixto") {
+        body.desglose = {
+            efectivo: Number(document.getElementById(`abonoEfectivo-${cuentaId}`).value || 0),
+            tarjeta: Number(document.getElementById(`abonoTarjeta-${cuentaId}`).value || 0),
+            transferencia: Number(document.getElementById(`abonoTransferencia-${cuentaId}`).value || 0),
+        };
+        body.monto = Object.values(body.desglose).reduce((total, parte) => total + parte, 0);
+    }
     try {
-        const data = await api("POST", `/cartera/${cuentaId}/abonos`, { monto, metodo_pago: metodo });
+        const data = await api("POST", `/cartera/${cuentaId}/abonos`, body);
         toast(`Abono registrado · Saldo: $${fmtMoney(data.saldo_pendiente)}`, "success");
         await verReciboAbonoAdmin(cuentaId, data.abono_id);
-        renderCartera();
+        await renderCartera();
     } catch (e) {
         toast(e.message, "error");
     }
+}
+
+function actualizarDesgloseAbonoAdmin(cuentaId) {
+    const mixto = document.getElementById(`abonoMetodoAdmin-${cuentaId}`).value === "mixto";
+    document.getElementById(`abonoDesglose-${cuentaId}`).classList.toggle("hidden", !mixto);
+    document.getElementById(`abonoMontoAdmin-${cuentaId}`).readOnly = mixto;
+    if (mixto) actualizarTotalMixtoAdmin(cuentaId);
+}
+
+function actualizarTotalMixtoAdmin(cuentaId) {
+    const total = ["Efectivo", "Tarjeta", "Transferencia"].reduce((suma, medio) => {
+        const valor = Number(document.getElementById(`abono${medio}-${cuentaId}`).value || 0);
+        return suma + (Number.isFinite(valor) && valor > 0 ? valor : 0);
+    }, 0);
+    document.getElementById(`abonoMontoAdmin-${cuentaId}`).value = total.toFixed(2);
+}
+
+async function reversarAbonoAdmin(cuentaId, abonoId) {
+    if (!confirm("El abono se conservará en el historial y su monto volverá al saldo pendiente. ¿Continuar?")) return;
+    const motivo = prompt("Motivo del reverso (obligatorio, mínimo 5 caracteres):");
+    if (motivo === null) return;
+    try {
+        await api("POST", `/cartera/${cuentaId}/abonos/${abonoId}/reversar`, { motivo });
+        toast("Abono reversado; el historial conserva el registro original", "success");
+        await renderCartera();
+    } catch (e) {
+        toast(e.message, "error");
+    }
+}
+
+function abrirSeguimientoAdmin(cuentaId) {
+    const cuenta = _carteraCuentas.find(item => Number(item.id) === cuentaId);
+    if (!cuenta) return;
+    _carteraCuentaSeguimiento = cuentaId;
+    document.getElementById("seguimientoCuentaTitulo").textContent =
+        `Registrar contacto — ${cuenta.cliente_nombre}`;
+    document.getElementById("seguimientoCarteraForm").reset();
+    document.getElementById("seguimientoTelefono").value = cuenta.cliente_telefono || "";
+    document.getElementById("seguimientoCarteraOverlay").classList.remove("hidden");
+}
+
+async function guardarSeguimientoCarteraAdmin(event) {
+    event.preventDefault();
+    if (!_carteraCuentaSeguimiento) return;
+    const body = {
+        resultado: document.getElementById("seguimientoResultado").value,
+        canal: document.getElementById("seguimientoCanal").value,
+        notas: document.getElementById("seguimientoNotas").value.trim(),
+        proxima_fecha: document.getElementById("seguimientoProximaFecha").value,
+        telefono: document.getElementById("seguimientoTelefono").value.trim(),
+    };
+    try {
+        await api("POST", `/cartera/${_carteraCuentaSeguimiento}/seguimientos`, body);
+        document.getElementById("seguimientoCarteraOverlay").classList.add("hidden");
+        toast("Seguimiento registrado", "success");
+        await renderCartera();
+    } catch (e) {
+        toast(e.message, "error");
+    }
+}
+
+function etiquetaResultadoSeguimiento(resultado) {
+    return ({
+        contactado: "Contactado",
+        promesa_pago: "Prometió pagar",
+        sin_compromiso: "Sin compromiso",
+        no_responde: "No responde",
+        numero_incorrecto: "Número incorrecto",
+    })[resultado] || resultado;
+}
+
+function etiquetaCanalSeguimiento(canal) {
+    return ({ llamada: "Llamada", whatsapp: "WhatsApp", presencial: "Presencial", otro: "Otro" })[canal] || canal;
 }
 
 async function importarCarteraAdmin(event) {
@@ -990,6 +1224,12 @@ async function verReciboAbonoAdmin(cuentaId, abonoId) {
     try {
         const { abono } = await api("GET", `/cartera/${cuentaId}/abonos/${abonoId}`);
         const origen = abono.origen === "venta" ? `Factura #${Number(abono.venta_id)}` : "Cartera anterior";
+        const desglose = [
+            ["Efectivo", abono.monto_efectivo],
+            ["Tarjeta", abono.monto_tarjeta],
+            ["Transferencia", abono.monto_transferencia],
+        ].filter(([, monto]) => Number(monto) > 0)
+            .map(([medio, monto]) => `${medio}: $${fmtMoney(monto)}`).join(" · ");
         document.getElementById("reciboAbonoContenido").innerHTML = `
           <div class="print-document" style="font-family:Arial,sans-serif;color:#111;">
             <h2 style="text-align:center;margin:0 0 4px;">COMPROBANTE DE ABONO</h2>
@@ -1002,8 +1242,10 @@ async function verReciboAbonoAdmin(cuentaId, abonoId) {
             <hr>
             <p><strong>Abono:</strong> $${fmtMoney(abono.monto)}</p>
             <p><strong>Medio de pago:</strong> ${esc(abono.metodo_pago)}</p>
+            ${abono.metodo_pago === "mixto" && desglose ? `<p><strong>Desglose:</strong> ${esc(desglose)}</p>` : ""}
             <p><strong>Saldo anterior:</strong> $${fmtMoney(abono.saldo_antes)}</p>
             <p><strong>Saldo después del abono:</strong> $${fmtMoney(abono.saldo_despues)}</p>
+            ${abono.revertido ? `<p style="color:#b91c1c;"><strong>REVERSADO:</strong> ${esc(abono.motivo_reversion)} · ${esc(abono.fecha_reversion)} · ${esc(abono.usuario_reversion)}</p>` : ""}
             ${abono.notas ? `<p><strong>Nota:</strong> ${esc(abono.notas)}</p>` : ""}
             <p style="text-align:center;margin-top:24px;">Gracias por su pago</p>
           </div>`;
@@ -1057,6 +1299,128 @@ function imprimirDocumentoCartera(overlayId) {
         document.body.classList.remove("printing-document");
     }, { once: true });
     window.print();
+}
+
+// ═══════════════════════════════════════════════════════════════
+// CLIENTES
+// ═══════════════════════════════════════════════════════════════
+
+async function renderClientes() {
+    const main = document.getElementById("mainContent");
+    main.innerHTML = spinner("Cargando clientes…");
+
+    try {
+        const respuesta = await api("GET", "/clientes");
+        if (!Array.isArray(respuesta.clientes)) throw new Error("Respuesta inválida al cargar clientes");
+        _clientes = respuesta.clientes;
+        main.innerHTML = `
+        <div>
+          <div class="page-title">👥 Clientes</div>
+          <div class="page-subtitle">${_clientes.length} cliente(s) registrado(s)</div>
+        </div>
+        <div class="table-wrap">
+          <div class="table-toolbar">
+            <input class="inp" id="clientesBuscarAdmin" placeholder="Buscar por nombre, documento o teléfono…"
+                   oninput="filtrarClientesAdmin(this.value)" style="max-width:340px;">
+            <button class="btn btn-success btn-sm" onclick="abrirModalClienteAdmin()">+ Nuevo cliente</button>
+          </div>
+          <div id="clientesInfoAdmin" style="padding:0 12px 8px;color:var(--muted);font-size:.78rem;"></div>
+          <table>
+            <thead><tr>
+              <th>#</th><th>Nombre</th><th>Documento</th><th>Teléfono</th>
+              <th>Cuentas pendientes</th><th>Saldo pendiente</th><th>Acciones</th>
+            </tr></thead>
+            <tbody id="clientesTablaBody"></tbody>
+          </table>
+        </div>`;
+        filtrarClientesAdmin("");
+    } catch (e) {
+        main.innerHTML = errorState(e.message);
+    }
+}
+
+function filtrarClientesAdmin(consulta) {
+    const termino = String(consulta || "").trim().toLocaleLowerCase();
+    const clientes = _clientes.filter(cliente =>
+        [cliente.nombre, cliente.documento, cliente.telefono]
+            .some(valor => String(valor || "").toLocaleLowerCase().includes(termino))
+    );
+    const tbody = document.getElementById("clientesTablaBody");
+    const info = document.getElementById("clientesInfoAdmin");
+    if (!tbody || !info) return;
+    info.textContent = `${clientes.length} de ${_clientes.length} cliente(s)`;
+    tbody.innerHTML = clientes.length ? clientes.map(cliente => `
+      <tr>
+        <td style="color:var(--muted);">${Number(cliente.id)}</td>
+        <td><strong>${esc(cliente.nombre)}</strong></td>
+        <td>${esc(cliente.documento)}</td>
+        <td>${cliente.telefono ? esc(cliente.telefono) : "—"}</td>
+        <td>${Number(cliente.cuentas_pendientes || 0)} / ${Number(cliente.cuentas || 0)}</td>
+        <td><strong>$${fmtMoney(cliente.saldo_pendiente)}</strong></td>
+        <td>
+          <div class="td-actions">
+            <button class="btn btn-ghost btn-sm" onclick="abrirModalClienteAdmin(${Number(cliente.id)})" title="Editar">✏️</button>
+            ${Number(cliente.cuentas) ? `<button class="btn btn-ghost btn-sm" onclick="abrirEstadoCuentaClienteAdmin(${Number(cliente.id)})" title="Ver estado de cuenta">📄</button>` : ""}
+          </div>
+        </td>
+      </tr>`).join("") : `<tr><td colspan="7">${emptyState(termino ? "No se encontraron clientes" : "Aún no hay clientes registrados")}</td></tr>`;
+}
+
+function abrirModalClienteAdmin(id = null) {
+    const form = document.getElementById("formClienteAdmin");
+    form.reset();
+    document.getElementById("clienteIdAdmin").value = "";
+    const titulo = document.getElementById("modalClienteTitulo");
+    if (id !== null) {
+        const cliente = _clientes.find(item => Number(item.id) === Number(id));
+        if (!cliente) return;
+        titulo.textContent = "Editar cliente";
+        document.getElementById("clienteIdAdmin").value = cliente.id;
+        document.getElementById("clienteNombreAdmin").value = cliente.nombre;
+        document.getElementById("clienteDocumentoAdmin").value = cliente.documento;
+        document.getElementById("clienteTelefonoAdmin").value = cliente.telefono || "";
+    } else {
+        titulo.textContent = "Nuevo cliente";
+    }
+    document.getElementById("modalClienteOverlay").classList.remove("hidden");
+    document.getElementById("clienteNombreAdmin").focus();
+}
+
+function cerrarModalClienteAdmin() {
+    document.getElementById("modalClienteOverlay").classList.add("hidden");
+}
+
+async function guardarClienteAdmin(event) {
+    event.preventDefault();
+    const id = document.getElementById("clienteIdAdmin").value;
+    const boton = document.getElementById("btnGuardarClienteAdmin");
+    const payload = {
+        nombre: document.getElementById("clienteNombreAdmin").value.trim(),
+        documento: document.getElementById("clienteDocumentoAdmin").value.trim(),
+        telefono: document.getElementById("clienteTelefonoAdmin").value.trim(),
+    };
+    boton.disabled = true;
+    try {
+        await api(id ? "PUT" : "POST", id ? `/clientes/${id}` : "/clientes", payload);
+        toast(id ? "Cliente actualizado" : "Cliente creado", "success");
+        cerrarModalClienteAdmin();
+        await renderClientes();
+    } catch (e) {
+        toast(e.message, "error");
+    } finally {
+        boton.disabled = false;
+    }
+}
+
+async function abrirEstadoCuentaClienteAdmin(clienteId) {
+    try {
+        const respuesta = await api("GET", "/cartera");
+        if (!Array.isArray(respuesta.cuentas)) throw new Error("Respuesta inválida al cargar la cartera");
+        _carteraCuentas = respuesta.cuentas;
+        verEstadoCuentaAdmin(Number(clienteId));
+    } catch (e) {
+        toast(e.message, "error");
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -1335,7 +1699,7 @@ function _actualizarDatalistCategorias(cats) {
 // Escape cierra modales
 document.addEventListener("keydown", e => {
     if (e.key !== "Escape") return;
-    ["modalProductoOverlay","modalUsuarioOverlay","confirmOverlay","modalVentaOverlay"]
+    ["modalProductoOverlay","modalClienteOverlay","modalUsuarioOverlay","confirmOverlay","modalVentaOverlay"]
         .forEach(id => document.getElementById(id)?.classList.add("hidden"));
 });
 

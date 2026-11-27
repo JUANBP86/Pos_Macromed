@@ -15,6 +15,8 @@ let carrito    = [];          // [{ producto_id, nombre, talla, color, precio_de
 let tipoventa  = "detal";     // "detal" | "mayoreo"
 let tipoPago   = "contado";   // "contado" | "credito"
 let metodoPago = "efectivo";
+let clienteDocumentoConsultado = "";
+let clienteDatosAutocompletados = null;
 let scanBuffer = "";          // buffer del scanner HID
 let scanTimer  = null;
 
@@ -516,6 +518,68 @@ function setMetodo(m, btn) {
     }
 }
 
+function actualizarDocumentoClienteCredito() {
+    const documento = document.getElementById("clienteDocumento").value.trim();
+    if (documento === clienteDocumentoConsultado) return;
+
+    if (clienteDatosAutocompletados) {
+        const nombre = document.getElementById("clienteNombre");
+        const telefono = document.getElementById("clienteTelefono");
+        if (nombre.value === clienteDatosAutocompletados.nombre) nombre.value = "";
+        if (telefono.value === clienteDatosAutocompletados.telefono) telefono.value = "";
+    }
+    clienteDocumentoConsultado = "";
+    clienteDatosAutocompletados = null;
+    document.getElementById("clienteBusquedaEstado").textContent = "";
+}
+
+async function buscarClienteCredito() {
+    const campoDocumento = document.getElementById("clienteDocumento");
+    const documento = campoDocumento.value.trim();
+    const estado = document.getElementById("clienteBusquedaEstado");
+    const boton = document.getElementById("btnBuscarCliente");
+    if (!documento) {
+        estado.textContent = "Escribe la cédula o documento para buscar.";
+        campoDocumento.focus();
+        return;
+    }
+
+    boton.disabled = true;
+    estado.textContent = "Buscando cliente…";
+    try {
+        const respuesta = await fetch(
+            `${API}/clientes/buscar?documento=${encodeURIComponent(documento)}`,
+            { headers: { Authorization: `Bearer ${token}` } },
+        );
+        if (respuesta.status === 401) { logout(); return; }
+        const data = await respuesta.json();
+        if (campoDocumento.value.trim() !== documento) return;
+        if (respuesta.status === 404) {
+            clienteDocumentoConsultado = documento;
+            estado.textContent = "No se encontró. Puedes ingresar los datos manualmente.";
+            return;
+        }
+        if (!respuesta.ok) throw new Error(data.error || "No se pudo buscar el cliente");
+        if (!data.cliente || data.cliente.documento !== documento) {
+            throw new Error("Respuesta inválida al buscar el cliente");
+        }
+
+        const nombre = document.getElementById("clienteNombre");
+        const telefono = document.getElementById("clienteTelefono");
+        nombre.value = data.cliente.nombre || "";
+        telefono.value = data.cliente.telefono || "";
+        clienteDocumentoConsultado = documento;
+        clienteDatosAutocompletados = { nombre: nombre.value, telefono: telefono.value };
+        estado.textContent = "Cliente encontrado; datos cargados.";
+    } catch (e) {
+        if (campoDocumento.value.trim() !== documento) return;
+        estado.textContent = "No fue posible consultar el cliente.";
+        toast(e.message, "error");
+    } finally {
+        boton.disabled = false;
+    }
+}
+
 function agregarCuota() {
     const cont = document.getElementById("cuotasVenta");
     if (!cont) return;
@@ -586,6 +650,22 @@ function calcularCambio() {
 async function cobrar() {
     if (!carrito.length) return;
 
+    if (tipoPago === "credito") {
+        const camposCliente = [
+            ["clienteDocumento", "Ingresa la cédula o documento del cliente."],
+            ["clienteNombre", "Ingresa el nombre del cliente."],
+            ["clienteTelefono", "Ingresa el teléfono del cliente."],
+        ];
+        for (const [id, mensaje] of camposCliente) {
+            const campo = document.getElementById(id);
+            if (!campo.value.trim()) {
+                toast(mensaje, "error");
+                campo.focus();
+                return;
+            }
+        }
+    }
+
     const descuento  = parseFloat(document.getElementById("descuentoInput").value || 0);
     const montoRec   = metodoPago === "efectivo"
         ? parseFloat(document.getElementById("efectivoRecibido").value || 0)
@@ -603,6 +683,7 @@ async function cobrar() {
         cuerpo.cliente = {
             nombre: document.getElementById("clienteNombre").value.trim(),
             documento: document.getElementById("clienteDocumento").value.trim(),
+            telefono: document.getElementById("clienteTelefono").value.trim(),
         };
         cuerpo.abono_inicial = parseFloat(document.getElementById("abonoInicial").value || 0);
         cuerpo.cuotas = [...document.querySelectorAll("#cuotasVenta .cuota-monto")].map((input) => ({
@@ -645,6 +726,10 @@ async function cobrar() {
         document.getElementById("abonoInicial").value      = "0";
         document.getElementById("clienteNombre").value     = "";
         document.getElementById("clienteDocumento").value  = "";
+        document.getElementById("clienteTelefono").value   = "";
+        clienteDocumentoConsultado = "";
+        clienteDatosAutocompletados = null;
+        document.getElementById("clienteBusquedaEstado").textContent = "";
         document.getElementById("cuotasVenta").innerHTML   = "";
         agregarCuota();
         setTipoPago("contado", document.getElementById("tipoPagoContado"));

@@ -41,6 +41,7 @@ import unicodedata
 from flask import Blueprint, request, jsonify, Response
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
+from psycopg.errors import UniqueViolation
 from zipfile import BadZipFile
 from ..database import get_db
 from ..auth import login_required, admin_required, generate_token, hash_pin
@@ -278,7 +279,7 @@ def crear_venta():
       "tipo_pago":     "contado" | "credito",
       "metodo_pago":   "efectivo" | "tarjeta" | "transferencia" | "mixto",
       "monto_recibido": 50000,        // opcional, para calcular cambio
-      "cliente":       {"nombre": "...", "documento": "..."},
+      "cliente":       {"nombre": "...", "documento": "...", "telefono": "..."},
       "cuotas":        [{"monto": 50000, "fecha_vencimiento": "YYYY-MM-DD"}],
       "descuento":      0,            // descuento global sobre el subtotal
       "notas":          "...",
@@ -341,10 +342,15 @@ def crear_venta():
     if tipo_pago == "credito":
         nombre_cliente = str(cliente_data.get("nombre") or "").strip()
         documento_cliente = str(cliente_data.get("documento") or "").strip()
+        telefono_cliente = str(cliente_data.get("telefono") or "").strip()
         if not nombre_cliente or not documento_cliente:
             return jsonify({"error": "El nombre y documento del cliente son obligatorios para vender a crédito"}), 400
+        if not telefono_cliente:
+            return jsonify({"error": "El teléfono del cliente es obligatorio para vender a crédito"}), 400
         if len(nombre_cliente) > 150 or len(documento_cliente) > 40:
             return jsonify({"error": "El nombre o documento del cliente excede el máximo permitido"}), 400
+        if len(telefono_cliente) > 30:
+            return jsonify({"error": "El teléfono del cliente excede el máximo permitido"}), 400
         if abono_inicial < 0:
             return jsonify({"error": "El abono inicial no puede ser negativo"}), 400
         if not cuotas or any(c["monto"] <= 0 or not c["fecha_vencimiento"] for c in cuotas):
@@ -465,11 +471,21 @@ def crear_venta():
                     (cuenta_id, numero, cuota["monto"], cuota["fecha_vencimiento"]),
                 )
             if abono_inicial > 0:
+                desglose_inicial = {
+                    "efectivo": abono_inicial if metodo == "efectivo" else 0,
+                    "tarjeta": abono_inicial if metodo == "tarjeta" else 0,
+                    "transferencia": abono_inicial if metodo == "transferencia" else 0,
+                }
                 cur.execute(
                     """INSERT INTO abonos_cartera
-                           (cuenta_id, usuario_id, monto, metodo_pago, notas)
-                       VALUES (%s,%s,%s,%s,'Abono inicial de factura')""",
-                    (cuenta_id, request.user_id, abono_inicial, metodo),
+                           (cuenta_id, usuario_id, monto, metodo_pago, notas,
+                            monto_efectivo, monto_tarjeta, monto_transferencia)
+                       VALUES (%s,%s,%s,%s,'Abono inicial de factura',%s,%s,%s)""",
+                    (
+                        cuenta_id, request.user_id, abono_inicial, metodo,
+                        desglose_inicial["efectivo"], desglose_inicial["tarjeta"],
+                        desglose_inicial["transferencia"],
+                    ),
                 )
 
         # Líneas de detalle + descuento de stock
@@ -550,6 +566,123 @@ def detalle_venta(venta_id: int):
     })
 
 
+@pos_bp.route("/clientes/buscar", methods=["GET"])
+@login_required
+def buscar_cliente_por_documento():
+    documento = request.args.get("documento", "").strip()
+    if not documento or len(documento) > 40:
+        return jsonify({"error": "Ingresa una cédula o documento válido"}), 400
+
+    db = get_db()
+    with db.cursor() as cur:
+        cur.execute(
+            """SELECT nombre, documento, telefono
+                 FROM clientes
+                WHERE documento = %s""",
+            (documento,),
+        )
+        cliente = cur.fetchone()
+    if not cliente:
+        return jsonify({"error": "No se encontró un cliente con ese documento"}), 404
+    return jsonify({"cliente": dict(cliente)})
+
+
+@pos_bp.route("/clientes", methods=["GET"])
+@login_required
+@admin_required
+def listar_clientes():
+    db = get_db()
+    with db.cursor() as cur:
+        cur.execute(
+            """SELECT cl.id, cl.nombre, cl.documento, cl.telefono,
+                      to_char(cl.creado_en AT TIME ZONE 'America/Bogota',
+                              'DD/MM/YYYY') AS creado_en,
+                      COUNT(cc.id) AS cuentas,
+                      COUNT(cc.id) FILTER (WHERE cc.saldo_pendiente > 0) AS cuentas_pendientes,
+                      COALESCE(SUM(cc.saldo_pendiente), 0) AS saldo_pendiente
+                 FROM clientes cl
+                 LEFT JOIN cuentas_cobrar cc ON cc.cliente_id = cl.id
+                GROUP BY cl.id
+                ORDER BY cl.nombre, cl.id"""
+        )
+        clientes = cur.fetchall()
+    return jsonify({"clientes": [dict(cliente) for cliente in clientes]})
+
+
+@pos_bp.route("/clientes", methods=["POST"])
+@login_required
+@admin_required
+def crear_cliente():
+    d = request.get_json(silent=True) or {}
+    if not isinstance(d, dict):
+        return jsonify({"error": "Datos de cliente inválidos"}), 400
+    nombre = str(d.get("nombre") or "").strip()
+    documento = str(d.get("documento") or "").strip()
+    telefono = str(d.get("telefono") or "").strip()
+    error = _validar_datos_cliente(nombre, documento, telefono)
+    if error:
+        return jsonify({"error": error}), 400
+
+    db = get_db()
+    try:
+        with db.cursor() as cur:
+            cur.execute(
+                """INSERT INTO clientes (nombre, documento, telefono)
+                   VALUES (%s, %s, %s)
+                   RETURNING id""",
+                (nombre, documento, telefono or None),
+            )
+            cliente_id = cur.fetchone()["id"]
+        db.commit()
+    except UniqueViolation:
+        db.rollback()
+        return jsonify({"error": "Ya existe un cliente con ese documento"}), 409
+    return jsonify({"message": "Cliente creado", "cliente_id": cliente_id}), 201
+
+
+@pos_bp.route("/clientes/<int:cliente_id>", methods=["PUT"])
+@login_required
+@admin_required
+def actualizar_cliente(cliente_id: int):
+    d = request.get_json(silent=True) or {}
+    if not isinstance(d, dict):
+        return jsonify({"error": "Datos de cliente inválidos"}), 400
+    nombre = str(d.get("nombre") or "").strip()
+    documento = str(d.get("documento") or "").strip()
+    telefono = str(d.get("telefono") or "").strip()
+    error = _validar_datos_cliente(nombre, documento, telefono)
+    if error:
+        return jsonify({"error": error}), 400
+
+    db = get_db()
+    try:
+        with db.cursor() as cur:
+            cur.execute(
+                """UPDATE clientes
+                   SET nombre = %s, documento = %s, telefono = %s
+                   WHERE id = %s
+                   RETURNING id""",
+                (nombre, documento, telefono or None, cliente_id),
+            )
+            cliente = cur.fetchone()
+        if not cliente:
+            db.rollback()
+            return jsonify({"error": "Cliente no encontrado"}), 404
+        db.commit()
+    except UniqueViolation:
+        db.rollback()
+        return jsonify({"error": "Ya existe un cliente con ese documento"}), 409
+    return jsonify({"message": "Cliente actualizado", "cliente_id": cliente_id})
+
+
+def _validar_datos_cliente(nombre: str, documento: str, telefono: str) -> str | None:
+    if not nombre or not documento:
+        return "El nombre y documento del cliente son obligatorios"
+    if len(nombre) > 150 or len(documento) > 40 or len(telefono) > 30:
+        return "El nombre, documento o teléfono excede el máximo permitido"
+    return None
+
+
 @pos_bp.route("/cartera", methods=["GET"])
 @login_required
 @admin_required
@@ -560,6 +693,7 @@ def listar_cartera():
             """SELECT c.id, c.cliente_id, c.origen, c.venta_id, c.descripcion, c.total,
                       c.saldo_pendiente, c.fecha,
                       cl.nombre AS cliente_nombre, cl.documento AS cliente_documento,
+                      cl.telefono AS cliente_telefono,
                       (SELECT to_char(MIN(q.fecha_vencimiento), 'YYYY-MM-DD')
                          FROM cuotas_cartera q
                         WHERE q.cuenta_id = c.id AND q.abonado < q.monto) AS proximo_vencimiento,
@@ -567,9 +701,35 @@ def listar_cartera():
                                   'id', a.id,
                                   'monto', a.monto,
                                   'metodo_pago', a.metodo_pago,
+                                  'monto_efectivo', a.monto_efectivo,
+                                  'monto_tarjeta', a.monto_tarjeta,
+                                  'monto_transferencia', a.monto_transferencia,
+                                  'usuario', u.nombre,
+                                  'revertido', r.id IS NOT NULL,
+                                  'motivo_reversion', r.motivo,
+                                  'reversion_fecha', to_char(r.fecha AT TIME ZONE 'America/Bogota',
+                                                             'DD/MM/YYYY HH24:MI'),
+                                  'reversion_usuario', ru.nombre,
                                   'fecha', to_char(a.fecha AT TIME ZONE 'America/Bogota',
-                                                   'DD/MM/YYYY HH24:MI')) ORDER BY a.fecha)
-                                  FROM abonos_cartera a WHERE a.cuenta_id = c.id), '[]'::json) AS abonos,
+                                                   'DD/MM/YYYY HH24:MI')) ORDER BY a.fecha, a.id)
+                                  FROM abonos_cartera a
+                                  JOIN usuarios_cajas u ON u.id = a.usuario_id
+                                  LEFT JOIN reversiones_abonos r ON r.abono_id = a.id
+                                  LEFT JOIN usuarios_cajas ru ON ru.id = r.usuario_id
+                                  WHERE a.cuenta_id = c.id), '[]'::json) AS abonos,
+                      COALESCE((SELECT json_agg(json_build_object(
+                                  'id', s.id,
+                                  'resultado', s.resultado,
+                                  'canal', s.canal,
+                                  'notas', s.notas,
+                                  'proxima_fecha', to_char(s.proxima_fecha, 'YYYY-MM-DD'),
+                                  'telefono', s.telefono,
+                                  'usuario', u.nombre,
+                                  'fecha', to_char(s.fecha AT TIME ZONE 'America/Bogota',
+                                                   'DD/MM/YYYY HH24:MI')) ORDER BY s.fecha DESC, s.id DESC)
+                                  FROM seguimientos_cartera s
+                                  JOIN usuarios_cajas u ON u.id = s.usuario_id
+                                  WHERE s.cuenta_id = c.id), '[]'::json) AS seguimientos,
                       COALESCE((SELECT json_agg(json_build_object(
                                   'id', q.id,
                                   'numero', q.numero,
@@ -788,6 +948,25 @@ def registrar_abono(cuenta_id: int):
         return jsonify({"error": "El abono debe ser mayor que cero"}), 400
     if metodo not in ("efectivo", "tarjeta", "transferencia", "mixto"):
         return jsonify({"error": "Método de pago inválido"}), 400
+    partes = {"efectivo": 0.0, "tarjeta": 0.0, "transferencia": 0.0}
+    if metodo == "mixto":
+        desglose = d.get("desglose")
+        if not isinstance(desglose, dict):
+            return jsonify({"error": "Indica el desglose del abono mixto"}), 400
+        try:
+            for medio in partes:
+                valor = desglose.get(medio, 0)
+                if isinstance(valor, bool):
+                    raise ValueError
+                partes[medio] = round(float(valor), 2)
+        except (TypeError, ValueError):
+            return jsonify({"error": "El desglose del abono mixto es inválido"}), 400
+        if any(not math.isfinite(valor) or valor < 0 for valor in partes.values()):
+            return jsonify({"error": "Los montos del desglose deben ser positivos o cero"}), 400
+        if round(sum(partes.values()), 2) != monto:
+            return jsonify({"error": "El desglose debe sumar exactamente el monto del abono"}), 400
+    else:
+        partes[metodo] = monto
 
     db = get_db()
     with db.cursor() as cur:
@@ -805,10 +984,14 @@ def registrar_abono(cuenta_id: int):
 
         cur.execute(
             """INSERT INTO abonos_cartera
-                   (cuenta_id, usuario_id, monto, metodo_pago, notas)
-               VALUES (%s,%s,%s,%s,%s)
+                   (cuenta_id, usuario_id, monto, metodo_pago, notas,
+                    monto_efectivo, monto_tarjeta, monto_transferencia)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
                RETURNING id""",
-            (cuenta_id, request.user_id, monto, metodo, d.get("notas")),
+            (
+                cuenta_id, request.user_id, monto, metodo, d.get("notas"),
+                partes["efectivo"], partes["tarjeta"], partes["transferencia"],
+            ),
         )
         abono_id = cur.fetchone()["id"]
         restante = monto
@@ -826,9 +1009,18 @@ def registrar_abono(cuenta_id: int):
                 "UPDATE cuotas_cartera SET abonado = abonado + %s WHERE id = %s",
                 (aplicar, cuota["id"]),
             )
+            cur.execute(
+                """INSERT INTO abonos_cuotas (abono_id, cuota_id, monto)
+                   VALUES (%s, %s, %s)""",
+                (abono_id, cuota["id"], aplicar),
+            )
             restante = round(restante - aplicar, 2)
             if restante <= 0:
                 break
+
+        if restante > 0:
+            db.rollback()
+            return jsonify({"error": "El plan de cuotas no cubre el saldo pendiente"}), 409
 
         saldo_nuevo = round(saldo - monto, 2)
         cur.execute(
@@ -842,6 +1034,171 @@ def registrar_abono(cuenta_id: int):
         "abono_id": abono_id,
         "saldo_pendiente": saldo_nuevo,
     })
+
+
+@pos_bp.route("/cartera/<int:cuenta_id>/abonos/<int:abono_id>/reversar", methods=["POST"])
+@login_required
+@admin_required
+def reversar_abono_cartera(cuenta_id: int, abono_id: int):
+    d = request.get_json(silent=True) or {}
+    if not isinstance(d, dict):
+        return jsonify({"error": "Datos de reverso inválidos"}), 400
+    motivo = str(d.get("motivo") or "").strip()
+    if len(motivo) < 5 or len(motivo) > 500:
+        return jsonify({"error": "El motivo debe tener entre 5 y 500 caracteres"}), 400
+
+    db = get_db()
+    with db.cursor() as cur:
+        cur.execute(
+            """SELECT saldo_pendiente, total FROM cuentas_cobrar
+               WHERE id = %s FOR UPDATE""",
+            (cuenta_id,),
+        )
+        cuenta = cur.fetchone()
+        if not cuenta:
+            return jsonify({"error": "Cuenta por cobrar no encontrada"}), 404
+
+        cur.execute(
+            """SELECT id, monto, notas FROM abonos_cartera
+               WHERE id = %s AND cuenta_id = %s FOR UPDATE""",
+            (abono_id, cuenta_id),
+        )
+        abono = cur.fetchone()
+        if not abono:
+            return jsonify({"error": "Abono no encontrado"}), 404
+
+        cur.execute(
+            "SELECT 1 FROM reversiones_abonos WHERE abono_id = %s",
+            (abono_id,),
+        )
+        if cur.fetchone():
+            return jsonify({"error": "Este abono ya fue reversado"}), 409
+
+        cur.execute(
+            """SELECT ac.cuota_id, ac.monto, q.abonado
+                 FROM abonos_cuotas ac
+                 JOIN cuotas_cartera q ON q.id = ac.cuota_id
+                WHERE ac.abono_id = %s AND q.cuenta_id = %s
+                FOR UPDATE OF q""",
+            (abono_id, cuenta_id),
+        )
+        asignaciones = cur.fetchall()
+        monto_abono = round(float(abono["monto"]), 2)
+        saldo_nuevo = round(float(cuenta["saldo_pendiente"]) + monto_abono, 2)
+        if saldo_nuevo > round(float(cuenta["total"]), 2):
+            return jsonify({"error": "El reverso superaría el saldo total de la cuenta"}), 409
+
+        es_abono_inicial = abono["notas"] == "Abono inicial de factura"
+        if es_abono_inicial and asignaciones:
+            return jsonify({"error": "No se puede reversar: el abono inicial tiene asignaciones incompatibles"}), 409
+        asignado = round(sum(float(item["monto"]) for item in asignaciones), 2)
+        if not es_abono_inicial and abs(asignado - monto_abono) >= 0.01:
+            return jsonify({"error": "No se puede reversar: faltan asignaciones de cuotas para este abono"}), 409
+
+        for item in asignaciones:
+            if round(float(item["abonado"]), 2) < round(float(item["monto"]), 2):
+                return jsonify({"error": "No se puede reversar porque el plan de cuotas fue modificado"}), 409
+
+        for item in asignaciones:
+            monto_cuota = round(float(item["monto"]), 2)
+            cur.execute(
+                """UPDATE cuotas_cartera
+                   SET abonado = abonado - %s
+                   WHERE id = %s AND cuenta_id = %s""",
+                (monto_cuota, item["cuota_id"], cuenta_id),
+            )
+
+        if es_abono_inicial:
+            cur.execute(
+                """SELECT COALESCE(MAX(numero), 0) + 1 AS numero,
+                          MAX(fecha_vencimiento) AS ultimo_vencimiento
+                   FROM cuotas_cartera WHERE cuenta_id = %s""",
+                (cuenta_id,),
+            )
+            plan = cur.fetchone()
+            vencimiento = (plan["ultimo_vencimiento"] or date.today()) + timedelta(days=30)
+            cur.execute(
+                """INSERT INTO cuotas_cartera
+                       (cuenta_id, numero, monto, fecha_vencimiento)
+                   VALUES (%s, %s, %s, %s)""",
+                (cuenta_id, plan["numero"], monto_abono, vencimiento),
+            )
+        cur.execute(
+            """INSERT INTO reversiones_abonos (abono_id, usuario_id, motivo)
+               VALUES (%s, %s, %s)""",
+            (abono_id, request.user_id, motivo),
+        )
+        cur.execute(
+            "UPDATE cuentas_cobrar SET saldo_pendiente = %s WHERE id = %s",
+            (saldo_nuevo, cuenta_id),
+        )
+    db.commit()
+    return jsonify({
+        "message": "Abono reversado; el registro original se conservó",
+        "cuenta_id": cuenta_id,
+        "abono_id": abono_id,
+        "saldo_pendiente": saldo_nuevo,
+    })
+
+
+@pos_bp.route("/cartera/<int:cuenta_id>/seguimientos", methods=["POST"])
+@login_required
+@admin_required
+def registrar_seguimiento_cartera(cuenta_id: int):
+    d = request.get_json(silent=True) or {}
+    if not isinstance(d, dict):
+        return jsonify({"error": "Datos de seguimiento inválidos"}), 400
+
+    resultados = ("contactado", "promesa_pago", "sin_compromiso", "no_responde", "numero_incorrecto")
+    canales = ("llamada", "whatsapp", "presencial", "otro")
+    resultado = d.get("resultado")
+    canal = d.get("canal")
+    if resultado not in resultados or canal not in canales:
+        return jsonify({"error": "Selecciona un resultado y canal de contacto válidos"}), 400
+
+    notas = str(d.get("notas") or "").strip()
+    telefono = str(d.get("telefono") or "").strip()
+    fecha_texto = str(d.get("proxima_fecha") or "").strip()
+    if len(notas) > 1500 or len(telefono) > 30:
+        return jsonify({"error": "Las notas o el teléfono exceden el máximo permitido"}), 400
+    try:
+        proxima_fecha = date.fromisoformat(fecha_texto) if fecha_texto else None
+    except ValueError:
+        return jsonify({"error": "La próxima fecha no es válida"}), 400
+    if fecha_texto and proxima_fecha.isoformat() != fecha_texto:
+        return jsonify({"error": "La próxima fecha no es válida"}), 400
+
+    db = get_db()
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT cliente_id FROM cuentas_cobrar WHERE id = %s FOR UPDATE",
+            (cuenta_id,),
+        )
+        cuenta = cur.fetchone()
+        if not cuenta:
+            return jsonify({"error": "Cuenta por cobrar no encontrada"}), 404
+        if telefono:
+            cur.execute(
+                "UPDATE clientes SET telefono = %s WHERE id = %s",
+                (telefono, cuenta["cliente_id"]),
+            )
+        cur.execute(
+            """INSERT INTO seguimientos_cartera
+                   (cuenta_id, usuario_id, resultado, canal, notas, proxima_fecha, telefono)
+               VALUES (%s, %s, %s, %s, %s, %s, %s)
+               RETURNING id""",
+            (
+                cuenta_id, request.user_id, resultado, canal,
+                notas or None, proxima_fecha, telefono or None,
+            ),
+        )
+        seguimiento_id = cur.fetchone()["id"]
+    db.commit()
+    return jsonify({
+        "message": "Seguimiento registrado",
+        "cuenta_id": cuenta_id,
+        "seguimiento_id": seguimiento_id,
+    }), 201
 
 
 @pos_bp.route("/cartera/<int:cuenta_id>/cuotas", methods=["PUT"])
@@ -946,19 +1303,32 @@ def detalle_abono_cartera(cuenta_id: int, abono_id: int):
     with db.cursor() as cur:
         cur.execute(
             """SELECT a.id AS abono_id, a.monto, a.metodo_pago, a.notas,
+                      a.monto_efectivo, a.monto_tarjeta, a.monto_transferencia,
                       to_char(a.fecha AT TIME ZONE 'America/Bogota',
                               'DD/MM/YYYY HH24:MI') AS fecha,
                       c.id AS cuenta_id, c.origen, c.venta_id, c.descripcion,
                       c.total AS total_cuenta,
                       cl.nombre AS cliente_nombre, cl.documento AS cliente_documento,
                       u.nombre AS cajero,
+                      r.motivo AS motivo_reversion,
+                      to_char(r.fecha AT TIME ZONE 'America/Bogota',
+                              'DD/MM/YYYY HH24:MI') AS fecha_reversion,
+                      ru.nombre AS usuario_reversion,
+                      (r.id IS NOT NULL) AS revertido,
                       COALESCE((SELECT SUM(a2.monto)
                                   FROM abonos_cartera a2
-                                 WHERE a2.cuenta_id = a.cuenta_id AND a2.id <= a.id), 0) AS abonado_acumulado
+                                 WHERE a2.cuenta_id = a.cuenta_id
+                                   AND a2.id <= a.id
+                                   AND NOT EXISTS (
+                                       SELECT 1 FROM reversiones_abonos r2
+                                       WHERE r2.abono_id = a2.id
+                                   )), 0) AS abonado_acumulado
                FROM abonos_cartera a
                JOIN cuentas_cobrar c ON c.id = a.cuenta_id
                JOIN clientes cl ON cl.id = c.cliente_id
                JOIN usuarios_cajas u ON u.id = a.usuario_id
+               LEFT JOIN reversiones_abonos r ON r.abono_id = a.id
+               LEFT JOIN usuarios_cajas ru ON ru.id = r.usuario_id
                WHERE a.cuenta_id = %s AND a.id = %s""",
             (cuenta_id, abono_id),
         )
