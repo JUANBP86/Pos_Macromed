@@ -90,10 +90,18 @@ async function mostrarPOS() {
     document.getElementById("posScreen").classList.remove("hidden");
     document.getElementById("userNombre").textContent = usuario.nombre;
     document.getElementById("userRol").textContent    = usuario.rol === "admin" ? "Admin" : "Cajero";
+    document.getElementById("backofficeBtn").classList.toggle("hidden", usuario.rol !== "admin");
 
     renderCarrito();
     await cargarCatalogo();
     setTimeout(() => focusScanner(), 300);
+}
+
+function abrirBackoffice() {
+    if (!usuario || usuario.rol !== "admin" || !token) return;
+    localStorage.setItem("admin_token", token);
+    localStorage.setItem("admin_usuario", JSON.stringify(usuario));
+    window.location.href = "/admin";
 }
 
 // ── Catálogo de productos ─────────────────────────────────────
@@ -419,6 +427,7 @@ function setTipoPago(tipo, btn) {
     const credito = tipo === "credito";
     document.getElementById("creditoSection").classList.toggle("hidden", !credito);
     document.getElementById("efectivoSection").classList.toggle("hidden", credito || metodoPago !== "efectivo");
+    document.querySelector(".carrito-footer")?.classList.toggle("credito-activo", credito);
     if (credito) actualizarCuotas();
     else calcularCambio();
 }
